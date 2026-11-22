@@ -1,0 +1,210 @@
+/**
+ * 领域类型：数据库行、API 返回、LLM 输出的唯一事实来源。
+ *
+ * 约定：
+ * - 数据库列用 snake_case，API 层统一转成 camelCase（转换在 server 的 mapper 里做）。
+ * - 所有 `*_json` 列在类型上已经是解析后的结构化类型，不做二次 `JSON.parse` 猜测。
+ */
+
+/** 招聘站点；当前只有 BOSS 直聘。 */
+export type JobSource = 'boss';
+
+/** 岗位（API 视图）。 */
+export interface Job {
+  id: number;
+  source: JobSource;
+  encryptJobId: string;
+  title: string;
+  company: string;
+  city: string;
+  area: string;
+  /** 原始薪资文案，例如 `10-15K·13薪`。 */
+  salaryText: string;
+  /** 月薪下限（单位 K），`面议` 时为 null。 */
+  salaryMin: number | null;
+  salaryMax: number | null;
+  /** 年薪月数，默认 12，`·13薪` 记 13。 */
+  salaryMonths: number;
+  experience: string;
+  degree: string;
+  skills: string[];
+  jdText: string;
+  url: string;
+  /** ISO8601 时间戳。 */
+  fetchedAt: string;
+}
+
+/** 岗位列表项：额外带上「我匹配过没有」。 */
+export interface JobListItem extends Job {
+  matched: boolean;
+  bestScore: number | null;
+}
+
+/** 简历里的项目经历。 */
+export interface ResumeProject {
+  name: string;
+  role: string;
+  period: string;
+  highlights: string[];
+}
+
+/** 简历（可多份，`isActive` 标记当前使用）。 */
+export interface Resume {
+  id: string;
+  name: string;
+  /** Markdown 正文，喂给 LLM 前会截断。 */
+  summaryMd: string;
+  skills: string[];
+  projects: ResumeProject[];
+  years: number | null;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+/** 匹配批次状态。 */
+export type AnalysisStatus =
+  | 'pending'
+  | 'running'
+  | 'paused'
+  | 'done'
+  | 'failed'
+  | 'cancelled';
+
+/** 匹配批次（一次批量匹配任务）。 */
+export interface Analysis {
+  id: string;
+  resumeId: string;
+  createdAt: string;
+  model: string;
+  promptVersion: string;
+  status: AnalysisStatus;
+  jobCount: number;
+  doneCount: number;
+  failedCount: number;
+  topScore: number | null;
+  costTokens: number;
+  costUsd: number;
+  error: string | null;
+}
+
+/** 四项子分（0-100），由 LLM 给出，后端按权重加权成总分。 */
+export interface SubScores {
+  /** 技能匹配 40% */
+  skill: number;
+  /** 经验年限 20% */
+  experience: number;
+  /** 业务匹配 20% */
+  business: number;
+  /** 硬性条件 20%（学历/城市/硬门槛） */
+  hard: number;
+}
+
+/** 单岗匹配结果。 */
+export interface MatchResult {
+  analysisId: string;
+  jobId: number;
+  /** 0-100，后端按 SCORE_WEIGHTS 加权得出。 */
+  score: number;
+  subScores: SubScores;
+  matchedSkills: string[];
+  missingSkills: string[];
+  verdict: string;
+  pros: string[];
+  cons: string[];
+  advice: string;
+  tokens: number;
+  cached: boolean;
+  createdAt: string;
+}
+
+/** 学习成本档位：1=一周内，2=一个月，3=几个月体系化。 */
+export type LearnCost = 1 | 2 | 3;
+
+/** 缺口条目。 */
+export interface SkillGap {
+  skill: string;
+  /** 在成功匹配的岗位里，缺这个技能的有多少条。 */
+  count: number;
+  /** count / matchedCount。 */
+  rate: number;
+  /** 缺这个技能的岗位平均薪资上限（K/月）；全部没标薪资时为 null。 */
+  avgSalaryMax: number | null;
+  /** 相对全体均薪上限的倍数；无薪资数据时为 null。 */
+  salaryLift: number | null;
+  learnCost: LearnCost;
+  /** 0-100 的优先级分。 */
+  priority: number;
+  tier: 'P0' | 'P1' | 'P2';
+  /** 报告里点开能看证据岗位。 */
+  evidenceJobIds: number[];
+  /** 把三个因子拼成人话，避免黑箱排名。 */
+  reason: string;
+}
+
+/** 缺口报告快照。 */
+export interface GapReport {
+  id: number;
+  analysisId: string;
+  createdAt: string;
+  algoVersion: string;
+  summary: {
+    jobCount: number;
+    matchedCount: number;
+    avgScore: number;
+    costUsd: number;
+    /** 一句话结论，例如「最值得补的是 Node.js…」 */
+    headline: string;
+  };
+  gaps: SkillGap[];
+  suggestions: Array<{
+    skill: string;
+    why: string;
+    how: string;
+    expectedGain: string;
+  }>;
+}
+
+/** 采集任务状态。 */
+export type CrawlStatus = 'idle' | 'running' | 'paused' | 'done' | 'failed' | 'blocked';
+
+/** 采集任务（P1）。 */
+export interface CrawlTask {
+  id: string;
+  keyword: string;
+  city: string;
+  maxPages: number;
+  pagesDone: number;
+  status: CrawlStatus;
+  fetched: number;
+  inserted: number;
+  failed: number;
+  lastError: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** API 成功响应壳。 */
+export interface ApiOk<T> {
+  ok: true;
+  data: T;
+}
+
+/** API 失败响应壳。 */
+export interface ApiFail {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
+
+export type ApiResponse<T> = ApiOk<T> | ApiFail;
+
+/** 分页结果。 */
+export interface PageResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}

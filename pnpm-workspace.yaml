@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 11+ blocks dependency install scripts by default.
+# These two need to run their postinstall to fetch native binaries.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

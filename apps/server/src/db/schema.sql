@@ -1,0 +1,123 @@
+-- JobPilot → 缺口分析：主库结构（SQLite）
+--
+-- 设计约定：
+-- 1. 原始文案（salary_text）与解析值（salary_min/max/months）并存，解析失败可回退。
+-- 2. 所有 *_json 列在服务层用 zod 校验后再读写，禁止裸 JSON.parse 直接断言类型。
+-- 3. 时间统一 ISO8601 字符串（TEXT），方便直接排序与前端展示。
+-- 4. 表结构变更靠 PRAGMA user_version + migrate.ts 里的增量迁移，不删库重建。
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  source         TEXT    NOT NULL DEFAULT 'boss',
+  encrypt_job_id TEXT    NOT NULL,
+  title          TEXT    NOT NULL,
+  company        TEXT    NOT NULL,
+  city           TEXT    NOT NULL DEFAULT '',
+  area           TEXT    NOT NULL DEFAULT '',
+  salary_text    TEXT    NOT NULL DEFAULT '',
+  salary_min     INTEGER,
+  salary_max     INTEGER,
+  salary_months  INTEGER NOT NULL DEFAULT 12,
+  experience     TEXT    NOT NULL DEFAULT '',
+  degree         TEXT    NOT NULL DEFAULT '',
+  skills_json    TEXT    NOT NULL DEFAULT '[]',
+  jd_text        TEXT    NOT NULL DEFAULT '',
+  url            TEXT    NOT NULL DEFAULT '',
+  fetched_at     TEXT    NOT NULL,
+  UNIQUE (source, encrypt_job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_salary ON jobs (salary_min, salary_max);
+CREATE INDEX IF NOT EXISTS idx_jobs_city   ON jobs (city);
+
+CREATE TABLE IF NOT EXISTS resume (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  summary_md    TEXT NOT NULL DEFAULT '',
+  skills_json   TEXT NOT NULL DEFAULT '[]',
+  projects_json TEXT NOT NULL DEFAULT '[]',
+  years         INTEGER,
+  is_active     INTEGER NOT NULL DEFAULT 0,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS analysis (
+  id             TEXT PRIMARY KEY,
+  resume_id      TEXT NOT NULL REFERENCES resume(id),
+  created_at     TEXT NOT NULL,
+  model          TEXT NOT NULL,
+  prompt_version TEXT NOT NULL DEFAULT 'v1',
+  status         TEXT NOT NULL CHECK (status IN
+                   ('pending','running','paused','done','failed','cancelled')),
+  job_count      INTEGER NOT NULL DEFAULT 0,
+  done_count     INTEGER NOT NULL DEFAULT 0,
+  failed_count   INTEGER NOT NULL DEFAULT 0,
+  top_score      REAL,
+  cost_tokens    INTEGER NOT NULL DEFAULT 0,
+  cost_usd       REAL    NOT NULL DEFAULT 0,
+  error          TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_created ON analysis (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS matches (
+  analysis_id         TEXT NOT NULL REFERENCES analysis(id) ON DELETE CASCADE,
+  job_id              INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  score               REAL NOT NULL,
+  sub_scores_json     TEXT NOT NULL DEFAULT '{}',
+  matched_skills_json TEXT NOT NULL DEFAULT '[]',
+  missing_skills_json TEXT NOT NULL DEFAULT '[]',
+  verdict             TEXT NOT NULL DEFAULT '',
+  pros_json           TEXT NOT NULL DEFAULT '[]',
+  cons_json           TEXT NOT NULL DEFAULT '[]',
+  advice              TEXT NOT NULL DEFAULT '',
+  tokens              INTEGER NOT NULL DEFAULT 0,
+  cached              INTEGER NOT NULL DEFAULT 0,
+  created_at          TEXT NOT NULL,
+  PRIMARY KEY (analysis_id, job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_matches_score ON matches (analysis_id, score DESC);
+
+CREATE TABLE IF NOT EXISTS gap_reports (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  analysis_id  TEXT NOT NULL REFERENCES analysis(id) ON DELETE CASCADE,
+  created_at   TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  algo_version TEXT NOT NULL DEFAULT 'v1'
+);
+CREATE INDEX IF NOT EXISTS idx_gap_reports_analysis ON gap_reports (analysis_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS llm_cache (
+  cache_key     TEXT PRIMARY KEY,
+  model         TEXT NOT NULL,
+  response_json TEXT NOT NULL,
+  tokens        INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS crawl_tasks (
+  id          TEXT PRIMARY KEY,
+  keyword     TEXT NOT NULL,
+  city        TEXT NOT NULL DEFAULT '深圳',
+  max_pages   INTEGER NOT NULL DEFAULT 5,
+  pages_done  INTEGER NOT NULL DEFAULT 0,
+  status      TEXT NOT NULL CHECK (status IN
+                ('idle','running','paused','done','failed','blocked')),
+  fetched     INTEGER NOT NULL DEFAULT 0,
+  inserted    INTEGER NOT NULL DEFAULT 0,
+  failed      INTEGER NOT NULL DEFAULT 0,
+  cursor_json TEXT NOT NULL DEFAULT '{}',
+  last_error  TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS crawl_logs (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL REFERENCES crawl_tasks(id) ON DELETE CASCADE,
+  level   TEXT NOT NULL CHECK (level IN ('info','warn','error')),
+  message TEXT NOT NULL,
+  at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_crawl_logs_task ON crawl_logs (task_id, id);

@@ -1,0 +1,209 @@
+/**
+ * 全局常量：评分权重、缺口优先级权重、学习成本表。
+ *
+ * 这些数字是产品的「旋钮」，集中放一处，改完前后端与报告一起生效。
+ */
+
+import type { LearnCost } from './types';
+
+/** 四项子分权重，必须和为 1。 */
+export const SCORE_WEIGHTS = {
+  /** 技能匹配 */
+  skill: 0.4,
+  /** 经验年限 */
+  experience: 0.2,
+  /** 业务匹配 */
+  business: 0.2,
+  /** 硬性条件 */
+  hard: 0.2,
+} as const;
+
+/** 缺口优先级权重，必须和为 1。 */
+export const GAP_WEIGHTS = {
+  /** 出现率（覆盖面） */
+  rate: 0.5,
+  /** 薪资溢价 */
+  salaryLift: 0.3,
+  /** 学习成本的「省力」反向值 */
+  costSaving: 0.2,
+} as const;
+
+/** 出现率封顶：50% 即视为「足够普遍」，避免长尾技能被无限放大。 */
+export const RATE_CAP = 0.5;
+
+/** 薪资溢价封顶：1.5 倍即视为「显著高于平均」。 */
+export const SALARY_LIFT_CAP = 0.5;
+
+/** 分档阈值（含边界）。 */
+export const TIER_THRESHOLDS = {
+  /** >= 75 立刻补 */
+  p0: 75,
+  /** >= 50 下月补；其余 P2 */
+  p1: 50,
+} as const;
+
+/** prompt 版本号：改 prompt 时必须 +1，它参与缓存 key，旧缓存自动失效。 */
+export const PROMPT_VERSION = 'v1';
+
+/**
+ * 常见技能的学习成本表：1=一周内，2=一个月，3=几个月体系化。
+ *
+ * 查不到技能时返回 null，由调用方决定「问 LLM」还是按默认值兜底。
+ * key 用小写英文或原始中文，查询前统一 normalize。
+ */
+export const LEARN_COST_TABLE: Readonly<Record<string, LearnCost>> = {
+  // ---- 前端框架 / 库：会 JS 就能一周上手 ----
+  vue: 1,
+  'vue3': 1,
+  'vue.js': 1,
+  react: 2,
+  nextjs: 2,
+  'next.js': 2,
+  nuxt: 2,
+  svelte: 2,
+  pinia: 1,
+  vuex: 1,
+  'vue router': 1,
+  'vue-router': 1,
+  redux: 1,
+  zustand: 1,
+  'element plus': 1,
+  elementplus: 1,
+  antd: 1,
+  'ant design': 1,
+  tailwindcss: 1,
+  tailwind: 1,
+  sass: 1,
+  less: 1,
+  echarts: 1,
+  axios: 1,
+  vite: 1,
+  webpack: 2,
+  rollup: 2,
+  esbuild: 2,
+
+  // ---- 语言 / 运行时 ----
+  javascript: 1,
+  typescript: 2,
+  'es6': 1,
+  html: 1,
+  html5: 1,
+  css: 1,
+  css3: 1,
+  node: 2,
+  'node.js': 2,
+  nodejs: 2,
+  express: 2,
+  koa: 2,
+  nestjs: 3,
+  'nest.js': 3,
+  python: 2,
+  java: 3,
+  go: 3,
+  golang: 3,
+  rust: 3,
+  c: 3,
+  'c++': 3,
+  php: 2,
+  sql: 2,
+
+  // ---- 数据 / 存储 ----
+  mysql: 2,
+  postgresql: 2,
+  redis: 2,
+  mongodb: 2,
+  sqlite: 1,
+  elasticsearch: 3,
+  kafka: 3,
+  rabbitmq: 3,
+  prisma: 2,
+  typeorm: 2,
+  sequelize: 2,
+
+  // ---- 工程化 / 协作 ----
+  git: 1,
+  github: 1,
+  gitlab: 1,
+  docker: 2,
+  'docker compose': 2,
+  nginx: 2,
+  linux: 2,
+  ci: 2,
+  'ci/cd': 2,
+  jenkins: 2,
+  kubernetes: 3,
+  k8s: 3,
+  terraform: 3,
+  grafana: 2,
+  prometheus: 3,
+  sentry: 1,
+  jest: 1,
+  vitest: 1,
+  cypress: 2,
+  playwright: 2,
+  puppeteer: 2,
+  selenium: 2,
+
+  // ---- 移动端 / 跨端 ----
+  '微信小程序': 2,
+  '小程序': 2,
+  uniapp: 2,
+  'uni-app': 2,
+  taro: 2,
+  flutter: 3,
+  rn: 3,
+  'react native': 3,
+  electron: 2,
+  'cocos creator': 2,
+  cocos: 2,
+
+  // ---- 架构 / 通用能力 ----
+  '微服务': 3,
+  '分布式': 3,
+  '高并发': 3,
+  '性能优化': 2,
+  '数据结构': 2,
+  '算法': 3,
+  '设计模式': 2,
+  '单元测试': 2,
+  '组件库': 2,
+  '可视化': 2,
+  '数据可视化': 2,
+  'ai': 1,
+  'aigc': 1,
+  'llm': 2,
+  'prompt engineering': 1,
+  '英语': 2,
+  '沟通能力': 1,
+  '团队协作': 1,
+};
+
+/** 统一技能名写法，避免 `Vue.js` 与 `vue` 被算成两个缺口。 */
+export function normalizeSkillName(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** 查学习成本；查不到返回 null（交给上层问 LLM 或兜底）。 */
+export function lookupLearnCost(skill: string): LearnCost | null {
+  const key = normalizeSkillName(skill);
+  const hit = LEARN_COST_TABLE[key];
+  return hit ?? null;
+}
+
+/** 未命中成本表时的默认值：中等成本，宁可保守。 */
+export const DEFAULT_LEARN_COST: LearnCost = 2;
+
+/** 缺口优先级计算用到的归一化函数（报告页也会展示这套推导）。 */
+export function normalizeRate(rate: number): number {
+  return Math.min(rate / RATE_CAP, 1);
+}
+
+export function normalizeSalaryLift(lift: number | null): number {
+  if (lift === null) return 0.5;
+  return Math.min(Math.max((lift - 1) / SALARY_LIFT_CAP, 0), 1);
+}
+
+/** 学习成本转「省力」得分：1 档 = 1 分，3 档 = 0 分。 */
+export function learnCostSaving(cost: LearnCost): number {
+  return 1 - (cost - 1) / 2;
+}

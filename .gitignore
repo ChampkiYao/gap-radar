@@ -1,0 +1,26 @@
+# 依赖与构建产物
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# 运行时数据：数据库、导入文件、Playwright 登录态，都不进仓库
+data/*
+!data/.gitkeep
+
+# 环境变量（.env.example 要进仓库）
+.env
+.env.local
+.env.*.local
+
+# 日志
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 编辑器 / 系统
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

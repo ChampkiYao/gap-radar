@@ -1,0 +1,150 @@
+/**
+ * zod schema：所有「来路不明」的 JSON 都先过这里，再进类型系统。
+ *
+ * 三个入口：
+ * 1. 导入文件（jobpilot 导出的行）—— 字段名是 snake_case，允许缺省。
+ * 2. LLM 输出 —— 必须严格符合，否则重试。
+ * 3. HTTP 查询参数 —— 字符串要 coerce 成数字 / 布尔。
+ */
+
+import { z } from 'zod';
+
+/** 导入来源。 */
+export const jobSourceSchema = z.literal('boss');
+
+/**
+ * jobpilot 导出的原始行。
+ *
+ * 只收紧真正需要的字段（encrypt_job_id / job_name / brand_name / fetched_at），
+ * 其余给默认值：导出脚本可能少字段，但一条坏行不该拖垮整批导入。
+ */
+export const jobpilotRowSchema = z.object({
+  encrypt_job_id: z.string().min(1),
+  site: z.string().default('boss'),
+  job_name: z.string().min(1),
+  brand_name: z.string().min(1),
+  city_name: z.string().default(''),
+  area_district: z.string().default(''),
+  salary_desc: z.string().default(''),
+  job_experience: z.string().default(''),
+  job_degree: z.string().default(''),
+  brand_industry: z.string().default(''),
+  skills: z.string().default('[]'),
+  job_desc: z.string().default(''),
+  fetched_at: z.string().min(1),
+  lid: z.string().default(''),
+});
+
+export type JobpilotRow = z.infer<typeof jobpilotRowSchema>;
+
+/** 导入接口的请求体。 */
+export const importJobsSchema = z.object({
+  source: jobSourceSchema.default('boss'),
+  items: z.array(z.unknown()).min(1).max(5000),
+});
+
+/** 岗位列表查询参数。 */
+export const jobQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  city: z.string().trim().max(50).optional(),
+  exp: z.string().trim().max(50).optional(),
+  salaryMin: z.coerce.number().int().min(0).max(1000).optional(),
+  salaryMax: z.coerce.number().int().min(0).max(1000).optional(),
+  onlyUnmatched: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.enum(['salary_desc', 'fetched_desc', 'score_desc']).default('fetched_desc'),
+});
+
+export type JobQuery = z.infer<typeof jobQuerySchema>;
+
+/** 创建简历 / 更新简历的请求体。 */
+export const resumeInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  summaryMd: z.string().default(''),
+  skills: z.array(z.string().trim().min(1)).max(200).default([]),
+  projects: z
+    .array(
+      z.object({
+        name: z.string().default(''),
+        role: z.string().default(''),
+        period: z.string().default(''),
+        highlights: z.array(z.string()).default([]),
+      }),
+    )
+    .max(30)
+    .default([]),
+  years: z.coerce.number().int().min(0).max(60).nullable().default(null),
+});
+
+export type ResumeInput = z.infer<typeof resumeInputSchema>;
+
+/** 创建匹配批次。 */
+export const createAnalysisSchema = z.object({
+  resumeId: z.string().min(1),
+  jobIds: z.array(z.number().int().positive()).max(2000).nullable().default(null),
+  filter: jobQuerySchema.partial().default({}),
+  onlyUnmatched: z.boolean().default(false),
+  concurrency: z.coerce.number().int().min(1).max(3).default(3),
+});
+
+export type CreateAnalysisInput = z.infer<typeof createAnalysisSchema>;
+
+/**
+ * LLM 单岗匹配输出。
+ *
+ * 只认四项子分，不认总分：总分由后端按 SCORE_WEIGHTS 算，
+ * 保证「改权重不用重跑模型」且公式可单测。
+ */
+export const llmMatchSchema = z.object({
+  scores: z.object({
+    skill: z.number().min(0).max(100),
+    experience: z.number().min(0).max(100),
+    business: z.number().min(0).max(100),
+    hard: z.number().min(0).max(100),
+  }),
+  matchedSkills: z.array(z.string()).max(50),
+  missingSkills: z.array(z.string()).max(50),
+  verdict: z.string().max(200),
+  pros: z.array(z.string()).max(10),
+  cons: z.array(z.string()).max(10),
+  advice: z.string().max(500),
+});
+
+export type LlmMatch = z.infer<typeof llmMatchSchema>;
+
+/** 缺口报告 payload（落库前校验）。 */
+export const gapReportPayloadSchema = z.object({
+  summary: z.object({
+    jobCount: z.number().int().nonnegative(),
+    matchedCount: z.number().int().nonnegative(),
+    avgScore: z.number(),
+    costUsd: z.number(),
+    headline: z.string(),
+  }),
+  gaps: z.array(
+    z.object({
+      skill: z.string(),
+      count: z.number().int().nonnegative(),
+      rate: z.number().min(0).max(1),
+      avgSalaryMax: z.number().nullable(),
+      salaryLift: z.number().nullable(),
+      learnCost: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+      priority: z.number().min(0).max(100),
+      tier: z.enum(['P0', 'P1', 'P2']),
+      evidenceJobIds: z.array(z.number().int()),
+      reason: z.string(),
+    }),
+  ),
+  suggestions: z.array(
+    z.object({
+      skill: z.string(),
+      why: z.string(),
+      how: z.string(),
+      expectedGain: z.string(),
+    }),
+  ),
+});
