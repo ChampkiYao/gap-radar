@@ -9,7 +9,15 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { CrawlLog, CrawlStatus, CrawlTask } from '@gap/shared';
+import type { CrawlFilters, CrawlLog, CrawlStatus, CrawlTask } from '@gap/shared';
+import {
+  BOSS_DEGREES,
+  BOSS_EXPERIENCES,
+  BOSS_INDUSTRIES,
+  BOSS_JOB_TYPES,
+  BOSS_SALARIES,
+  BOSS_SCALES,
+} from '@gap/shared';
 import type { Db } from '../../db/client';
 import { env } from '../../env';
 import { badRequest, conflict, notFound } from '../../lib/errors';
@@ -29,6 +37,7 @@ interface CrawlTaskRow {
   failed: number;
   cursor_json: string;
   last_error: string;
+  filters_json: string;
   created_at: string;
   updated_at: string;
 }
@@ -61,13 +70,39 @@ function mapTask(row: CrawlTaskRow): CrawlTask {
     lastError: row.last_error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    filters: parseFilters(row.filters_json),
   };
+}
+
+/** filters 列解析：坏数据按「不限」处理。 */
+function parseFilters(raw: string): CrawlFilters {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return {};
+    const source = parsed as Record<string, unknown>;
+    const filters: CrawlFilters = {};
+    const keys: Array<keyof CrawlFilters> = [
+      'jobType',
+      'salary',
+      'experience',
+      'degree',
+      'industry',
+      'scale',
+    ];
+    for (const key of keys) {
+      const value = source[key];
+      if (typeof value === 'string' && value.length > 0) filters[key] = value;
+    }
+    return filters;
+  } catch {
+    return {};
+  }
 }
 
 /** 创建任务（不自动开跑，由调用方决定）。 */
 export function createCrawlTask(
   db: Db,
-  input: { keyword: string; city: string; maxPages: number },
+  input: { keyword: string; city: string; maxPages: number; filters?: CrawlFilters },
 ): CrawlTask {
   const keyword = input.keyword.trim();
   if (keyword.length === 0) throw badRequest('关键词不能为空');
@@ -80,13 +115,21 @@ export function createCrawlTask(
   const maxPages = Math.max(1, Math.min(input.maxPages, env.CRAWL_MAX_PAGES));
   const id = `cw_${randomUUID().replace(/-/g, '').slice(0, 10)}`;
   const now = new Date().toISOString();
+  const filters = input.filters ?? {};
 
   db.prepare(
-    `insert into crawl_tasks (id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed, cursor_json, last_error, created_at, updated_at)
-     values (?, ?, ?, ?, 0, 'idle', 0, 0, 0, '{}', '', ?, ?)`,
-  ).run(id, keyword, input.city, maxPages, now, now);
+    `insert into crawl_tasks (
+       id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed,
+       cursor_json, last_error, filters_json, created_at, updated_at
+     ) values (?, ?, ?, ?, 0, 'idle', 0, 0, 0, '{}', '', ?, ?, ?)`,
+  ).run(id, keyword, input.city, maxPages, JSON.stringify(filters), now, now);
 
-  addLog(db, id, 'info', `任务已创建：关键词「${keyword}」/ ${input.city} / 最多 ${maxPages} 页`);
+  addLog(
+    db,
+    id,
+    'info',
+    `任务已创建：关键词「${keyword}」/ ${input.city} / 最多 ${maxPages} 页 / 条件：${describeFilters(filters)}`,
+  );
 
   const created = getCrawlTask(db, id);
   if (!created) throw badRequest('任务创建失败');
@@ -205,7 +248,7 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
       }
 
       addLog(db, taskId, 'info', `第 ${pageNo} 页：打开搜索页并等待接口…`);
-      const jobs = await collectSearchPage(page, task.keyword, task.city, pageNo);
+      const jobs = await collectSearchPage(page, task.keyword, task.city, pageNo, task.filters);
 
       if (jobs.length === 0) {
         addLog(db, taskId, 'warn', `第 ${pageNo} 页没有职位，可能已到末页或需要登录`);
@@ -268,6 +311,13 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
       await page.close().catch(() => undefined);
     }
   }
+}
+
+/** 服务重启后，把上次没跑完的采集任务标成 paused（浏览器已随进程退出）。 */
+export function markInterruptedCrawlTasks(db: Db): void {
+  db.prepare(
+    "update crawl_tasks set status = 'paused', last_error = '服务重启，任务已暂停，点「续爬」继续' where status in ('running','waiting_login')",
+  ).run();
 }
 
 /** 状态查询 + 更新的小工具。 */
@@ -337,6 +387,25 @@ function randomBetween(min: number, max: number): number {
   const low = Math.max(min, 100);
   const high = Math.max(max, low);
   return Math.round(low + Math.random() * (high - low));
+}
+
+/** 把条件编码翻译成人话，写进日志与界面。 */
+function describeFilters(filters: CrawlFilters): string {
+  const parts: string[] = [];
+  const add = (label: string, value: string | undefined, table: ReadonlyArray<{ value: string; label: string }>) => {
+    if (!value) return;
+    const hit = table.find((item) => item.value === value);
+    parts.push(`${label} ${hit?.label ?? value}`);
+  };
+
+  add('求职', filters.jobType, BOSS_JOB_TYPES);
+  add('薪资', filters.salary, BOSS_SALARIES);
+  add('经验', filters.experience, BOSS_EXPERIENCES);
+  add('学历', filters.degree, BOSS_DEGREES);
+  add('行业', filters.industry, BOSS_INDUSTRIES);
+  add('规模', filters.scale, BOSS_SCALES);
+
+  return parts.length > 0 ? parts.join(' / ') : '不限';
 }
 
 function sleep(ms: number): Promise<void> {

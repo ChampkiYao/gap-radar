@@ -119,6 +119,8 @@ CREATE TABLE IF NOT EXISTS crawl_tasks (
   failed      INTEGER NOT NULL DEFAULT 0,
   cursor_json TEXT NOT NULL DEFAULT '{}',
   last_error  TEXT NOT NULL DEFAULT '',
+  -- 采集条件（薪资/经验/学历/行业/规模/求职类型，值都是 BOSS 编码）
+  filters_json TEXT NOT NULL DEFAULT '{}',
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );

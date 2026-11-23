@@ -2,7 +2,7 @@
  * 采集任务接口封装。
  */
 
-import type { CrawlLog, CrawlTask } from '@gap/shared';
+import type { CrawlFilters, CrawlLog, CrawlTask } from '@gap/shared';
 import { get, post } from './client';
 
 /** 新建并开始采集。 */
@@ -10,6 +10,7 @@ export function createCrawlTask(input: {
   keyword: string;
   city: string;
   maxPages: number;
+  filters?: CrawlFilters;
 }): Promise<CrawlTask> {
   return post<CrawlTask>('/crawl/tasks', input);
 }

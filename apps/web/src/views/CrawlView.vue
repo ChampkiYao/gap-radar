@@ -7,7 +7,15 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { CrawlLog, CrawlTask } from '@gap/shared';
+import type { CrawlFilters, CrawlLog, CrawlTask } from '@gap/shared';
+import {
+  BOSS_DEGREES,
+  BOSS_EXPERIENCES,
+  BOSS_INDUSTRIES,
+  BOSS_JOB_TYPES,
+  BOSS_SALARIES,
+  BOSS_SCALES,
+} from '@gap/shared';
 import {
   closeCrawlBrowser,
   createCrawlTask,
@@ -24,12 +32,21 @@ const form = reactive({
   keyword: '前端',
   city: '深圳',
   maxPages: 5,
+  filters: {
+    jobType: '',
+    salary: '',
+    experience: '',
+    degree: '',
+    industry: '',
+    scale: '',
+  } as Required<CrawlFilters>,
 });
 
 const task = ref<CrawlTask | null>(null);
 const logs = ref<CrawlLog[]>([]);
 const starting = ref(false);
 const logBox = ref<HTMLElement | null>(null);
+const activeFilters = ref<string[]>(['filters']);
 
 let timer: number | null = null;
 let lastLogId = 0;
@@ -64,6 +81,7 @@ async function start(): Promise<void> {
       keyword: form.keyword.trim(),
       city: form.city,
       maxPages: form.maxPages,
+      filters: form.filters,
     });
     task.value = created;
     logs.value = [];
@@ -171,6 +189,28 @@ async function closeBrowser(): Promise<void> {
 function time(iso: string): string {
   return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false });
 }
+
+/** 条件摘要：把编码翻成中文给任务卡用。 */
+function filterSummary(filters: CrawlFilters): string {
+  const parts: string[] = [];
+  const add = (
+    label: string,
+    value: string | undefined,
+    table: ReadonlyArray<{ value: string; label: string }>,
+  ): void => {
+    if (!value) return;
+    parts.push(`${label}${table.find((item) => item.value === value)?.label ?? value}`);
+  };
+
+  add('求职 ', filters.jobType, BOSS_JOB_TYPES);
+  add('薪资 ', filters.salary, BOSS_SALARIES);
+  add('经验 ', filters.experience, BOSS_EXPERIENCES);
+  add('学历 ', filters.degree, BOSS_DEGREES);
+  add('行业 ', filters.industry, BOSS_INDUSTRIES);
+  add('规模 ', filters.scale, BOSS_SCALES);
+
+  return parts.length > 0 ? parts.join(' · ') : '条件不限';
+}
 </script>
 
 <template>
@@ -198,6 +238,62 @@ function time(iso: string): string {
               <el-input-number v-model="form.maxPages" :min="1" :max="10" />
               <span class="hint">单任务最多 10 页</span>
             </el-form-item>
+
+            <el-collapse v-model="activeFilters" class="filters-collapse">
+              <el-collapse-item title="采集条件（可选，默认不限）" name="filters">
+                <div class="filter-grid">
+                  <el-select v-model="form.filters.jobType" placeholder="求职类型" clearable>
+                    <el-option
+                      v-for="item in BOSS_JOB_TYPES"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                  <el-select v-model="form.filters.salary" placeholder="薪资" clearable>
+                    <el-option
+                      v-for="item in BOSS_SALARIES"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                  <el-select v-model="form.filters.experience" placeholder="经验" clearable>
+                    <el-option
+                      v-for="item in BOSS_EXPERIENCES"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                  <el-select v-model="form.filters.degree" placeholder="学历" clearable>
+                    <el-option
+                      v-for="item in BOSS_DEGREES"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                  <el-select v-model="form.filters.industry" placeholder="行业" clearable>
+                    <el-option
+                      v-for="item in BOSS_INDUSTRIES"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                  <el-select v-model="form.filters.scale" placeholder="公司规模" clearable>
+                    <el-option
+                      v-for="item in BOSS_SCALES"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                </div>
+              </el-collapse-item>
+            </el-collapse>
+
             <el-form-item>
               <el-button type="primary" :loading="starting" :disabled="running" @click="start">
                 开始采集
@@ -223,6 +319,7 @@ function time(iso: string): string {
                 {{ statusText(task.status) }}
               </el-tag>
             </div>
+            <div class="muted small filter-line">{{ filterSummary(task.filters) }}</div>
           </template>
 
           <el-progress
@@ -304,6 +401,21 @@ function time(iso: string): string {
   margin-left: 8px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.filters-collapse {
+  margin-bottom: 12px;
+  border-top: none;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.filter-line {
+  margin-top: 4px;
 }
 
 .task-card {

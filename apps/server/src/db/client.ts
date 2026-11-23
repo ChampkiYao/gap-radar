@@ -64,6 +64,8 @@ function migrate(db: Db): void {
   // 那样已升级的库就永远补不上。pragma table_info 判断一次很便宜。
   ensureColumn(db, 'resume', 'degree', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'resume', 'city', "TEXT NOT NULL DEFAULT ''");
+  // 采集条件先补列，再做重建（重建 SQL 会带上这一列）
+  ensureColumn(db, 'crawl_tasks', 'filters_json', "TEXT NOT NULL DEFAULT '{}'");
 
   // 状态枚举加过值（waiting_login），SQLite 的 CHECK 约束改不了，只能重建表
   ensureCrawlStatusConstraint(db);
@@ -112,13 +114,14 @@ function ensureCrawlStatusConstraint(db: Db): void {
         failed      INTEGER NOT NULL DEFAULT 0,
         cursor_json TEXT NOT NULL DEFAULT '{}',
         last_error  TEXT NOT NULL DEFAULT '',
+        filters_json TEXT NOT NULL DEFAULT '{}',
         created_at  TEXT NOT NULL,
         updated_at  TEXT NOT NULL
       );
       INSERT INTO crawl_tasks_new
-        (id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed, cursor_json, last_error, created_at, updated_at)
+        (id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed, cursor_json, last_error, filters_json, created_at, updated_at)
       SELECT
-        id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed, cursor_json, last_error, created_at, updated_at
+        id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed, cursor_json, last_error, filters_json, created_at, updated_at
       FROM crawl_tasks;
       DROP TABLE crawl_tasks;
       ALTER TABLE crawl_tasks_new RENAME TO crawl_tasks;

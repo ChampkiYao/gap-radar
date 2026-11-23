@@ -22,10 +22,20 @@ import {
 
 export const crawlRouter: Router = Router();
 
+const filtersSchema = z.object({
+  jobType: z.string().max(10).optional(),
+  salary: z.string().max(10).optional(),
+  experience: z.string().max(10).optional(),
+  degree: z.string().max(10).optional(),
+  industry: z.string().max(10).optional(),
+  scale: z.string().max(10).optional(),
+});
+
 const createSchema = z.object({
   keyword: z.string().trim().min(1).max(50),
   city: z.string().trim().min(1).max(20).default('深圳'),
   maxPages: z.coerce.number().int().min(1).max(10).default(5),
+  filters: filtersSchema.default({}),
 });
 
 /** POST /api/crawl/tasks */

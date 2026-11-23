@@ -178,6 +178,16 @@ export type CrawlStatus =
   | 'failed'
   | 'blocked';
 
+/** 采集条件（值都是 BOSS 的编码，见 boss-filters.ts）。 */
+export interface CrawlFilters {
+  jobType?: string;
+  salary?: string;
+  experience?: string;
+  degree?: string;
+  industry?: string;
+  scale?: string;
+}
+
 /** 采集任务（P1）。 */
 export interface CrawlTask {
   id: string;
@@ -192,6 +202,8 @@ export interface CrawlTask {
   lastError: string;
   createdAt: string;
   updatedAt: string;
+  /** 采集条件（城市/关键词之外的筛选）。 */
+  filters: CrawlFilters;
 }
 
 /** 采集日志一行。 */

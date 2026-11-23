@@ -9,6 +9,7 @@
 
 import { z } from 'zod';
 import type { Page, Response } from 'playwright';
+import type { CrawlFilters } from '@gap/shared';
 
 /** 城市名 → BOSS 城市码（常用城市，够用即可）。 */
 export const CITY_CODES: Readonly<Record<string, string>> = {
@@ -30,9 +31,35 @@ export const CITY_CODES: Readonly<Record<string, string>> = {
 const DEFAULT_CITY = '101280600';
 
 /** 构造搜索页 URL（页面会自己发 joblist 请求，我们不手拼接口参数）。 */
-export function buildSearchUrl(keyword: string, city: string, page: number): string {
+export function buildSearchUrl(
+  keyword: string,
+  city: string,
+  page: number,
+  filters: CrawlFilters = {},
+): string {
   const code = CITY_CODES[city] ?? DEFAULT_CITY;
-  return `https://www.zhipin.com/web/geek/job?query=${encodeURIComponent(keyword)}&city=${code}&page=${page}`;
+  const params = new URLSearchParams({
+    query: keyword,
+    city: code,
+    page: String(page),
+  });
+
+  // 条件参数与 BOSS 页面下拉框一一对应；空值不传，交给页面默认「不限」
+  const filterParams: Array<[keyof CrawlFilters, string]> = [
+    ['jobType', 'jobType'],
+    ['salary', 'salary'],
+    ['experience', 'experience'],
+    ['degree', 'degree'],
+    ['industry', 'industry'],
+    ['scale', 'scale'],
+  ];
+
+  for (const [key, param] of filterParams) {
+    const value = filters[key];
+    if (value) params.set(param, value);
+  }
+
+  return `https://www.zhipin.com/web/geek/job?${params.toString()}`;
 }
 
 /** 列表页解析出来的岗位摘要。 */
@@ -146,8 +173,9 @@ export async function collectSearchPage(
   keyword: string,
   city: string,
   pageNo: number,
+  filters: CrawlFilters = {},
 ): Promise<BossJobSummary[]> {
-  const url = buildSearchUrl(keyword, city, pageNo);
+  const url = buildSearchUrl(keyword, city, pageNo, filters);
 
   const responsePromise = page
     .waitForResponse(
