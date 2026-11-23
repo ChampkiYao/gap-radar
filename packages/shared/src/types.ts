@@ -57,6 +57,10 @@ export interface Resume {
   skills: string[];
   projects: ResumeProject[];
   years: number | null;
+  /** 学历（大专/本科/硕士…），用于 hard 子分。 */
+  degree: string;
+  /** 所在城市，用于 hard 子分。 */
+  city: string;
   isActive: boolean;
   updatedAt: string;
 }
@@ -226,4 +230,34 @@ export interface ImportSummary {
   updated: number;
   skipped: number;
   invalid: Array<{ index: number; reason: string }>;
+}
+
+/** 匹配结果 + 岗位摘要（前端结果表一次拿全，免得再查 N 次）。 */
+export interface MatchListItem extends MatchResult {
+  job: {
+    id: number;
+    title: string;
+    company: string;
+    city: string;
+    salaryText: string;
+    experience: string;
+    degree: string;
+  };
+}
+
+/** 批次详情：批次本体 + 简历名 + 预估剩余时间（秒）。 */
+export interface AnalysisDetail extends Analysis {
+  resumeName: string;
+  /** 按「已用时间 / 已完成数」估算；样本不足时 null。 */
+  etaSeconds: number | null;
+}
+
+/** LLM 配置的前端可见形态（永远不含 key 原文）。 */
+export interface LlmSettingsPublic {
+  baseUrl: string;
+  model: string;
+  temperature: number;
+  apiKeySet: boolean;
+  /** key 来自页面设置还是 .env。 */
+  apiKeySource: 'db' | 'env' | 'none';
 }

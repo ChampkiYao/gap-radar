@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 4;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -60,11 +60,22 @@ function migrate(db: Db): void {
   const ddl = readFileSync(join(HERE, 'schema.sql'), 'utf8');
   db.exec(ddl);
 
+  // 幂等补列：不只看 user_version——版本号可能先涨、列后加，
+  // 那样已升级的库就永远补不上。pragma table_info 判断一次很便宜。
+  ensureColumn(db, 'resume', 'degree', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'city', "TEXT NOT NULL DEFAULT ''");
+
   const row = db.pragma('user_version', { simple: true });
   const version = typeof row === 'number' ? row : 0;
 
   if (version < SCHEMA_VERSION) {
-    // v1：初始结构，schema.sql 已经建好，只需记录版本号。
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }
+}
+
+/** 幂等补列：CREATE TABLE IF NOT EXISTS 不会给老表加字段。 */
+function ensureColumn(db: Db, table: string, column: string, definition: string): void {
+  const columns = db.pragma(`table_info(${table})`) as Array<{ name: string }>;
+  if (columns.some((item) => item.name === column)) return;
+  db.exec(`alter table ${table} add column ${column} ${definition}`);
 }

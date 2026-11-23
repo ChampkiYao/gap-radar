@@ -1,0 +1,101 @@
+/**
+ * 单岗匹配编排：缓存 → 调用 → 解析（失败修复一次）→ 写缓存。
+ *
+ * 为什么把「修复重试」放这里而不是 client：client 只管传输，
+ * 是否值得再花一次钱、怎么把错误回灌，是业务决策。
+ */
+
+import type { Job, LlmMatch, Resume } from '@gap/shared';
+import { PROMPT_VERSION } from '@gap/shared';
+import type { Db } from '../../db/client';
+import { buildCacheKey, readCache, writeCache } from '../llm/cache';
+import { chatJson } from '../llm/client';
+import { costOf, totalTokens } from '../llm/cost';
+import { buildRepairMessage, parseLlmMatch } from '../llm/parse';
+import { buildMatchMessages, computeScore } from '../llm/prompt';
+import type { LlmSettings } from '../settings/store';
+
+/** 一次单岗匹配的结果。 */
+export interface MatchOutcome {
+  match: LlmMatch;
+  /** 后端加权后的总分。 */
+  score: number;
+  tokens: number;
+  costUsd: number;
+  cached: boolean;
+}
+
+/** 简历指纹：内容变了缓存就该失效（学历/城市也算内容，会影响 hard 分）。 */
+function resumeFingerprint(resume: Resume): string {
+  return JSON.stringify([
+    resume.name,
+    resume.years,
+    resume.degree,
+    resume.city,
+    resume.skills,
+    resume.projects,
+    resume.summaryMd,
+  ]);
+}
+
+/** 对单个岗位跑一次匹配。 */
+export async function matchJob(options: {
+  db: Db;
+  settings: LlmSettings;
+  resume: Resume;
+  job: Job;
+}): Promise<MatchOutcome> {
+  const { db, settings, resume, job } = options;
+
+  const key = buildCacheKey([
+    settings.model,
+    PROMPT_VERSION,
+    resumeFingerprint(resume),
+    job.jdText,
+  ]);
+
+  const cached = readCache(db, key);
+  if (cached) {
+    return {
+      match: cached.match,
+      score: computeScore(cached.match.scores),
+      tokens: 0,
+      costUsd: 0,
+      cached: true,
+    };
+  }
+
+  const messages = buildMatchMessages(resume, job);
+  const first = await chatJson(settings, messages);
+
+  let parsed: LlmMatch;
+  let usage = first.usage;
+
+  try {
+    parsed = parseLlmMatch(first.content);
+  } catch (error) {
+    // 只回灌一次：把「哪里不符合」告诉模型，第二次还错就记失败
+    const reason = error instanceof Error ? error.message : '格式错误';
+    const second = await chatJson(settings, [
+      ...messages,
+      { role: 'assistant', content: first.content },
+      { role: 'user', content: buildRepairMessage(first.content, reason) },
+    ]);
+    parsed = parseLlmMatch(second.content);
+    usage = {
+      promptTokens: usage.promptTokens + second.usage.promptTokens,
+      completionTokens: usage.completionTokens + second.usage.completionTokens,
+    };
+  }
+
+  const tokens = totalTokens(usage);
+  writeCache(db, key, settings.model, parsed, tokens);
+
+  return {
+    match: parsed,
+    score: computeScore(parsed.scores),
+    tokens,
+    costUsd: costOf(usage),
+    cached: false,
+  };
+}

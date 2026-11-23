@@ -6,6 +6,7 @@
  */
 
 import type { Job, JobFilters, JobListItem, JobQuery, PageResult } from '@gap/shared';
+import { jobQuerySchema } from '@gap/shared';
 import type { Db } from '../../db/client';
 import { mapJobRow } from './mapper';
 import type { JobRow } from './mapper';
@@ -158,4 +159,28 @@ function parseSkillsQuietly(raw: string): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * 只取 id：创建匹配批次时，把「此刻的筛选结果」固化成岗位清单。
+ *
+ * 为什么要固化：跑到一半你再改筛选，不应影响这一批的成员，
+ * 否则进度条分母会变，结果也说不清是按什么条件跑的。
+ */
+export function selectJobIds(db: Db, filter: Partial<JobQuery>, onlyUnmatched: boolean): number[] {
+  const base = jobQuerySchema.parse({});
+  const merged: JobQuery = { ...base, onlyUnmatched };
+
+  if (filter.q !== undefined) merged.q = filter.q;
+  if (filter.city !== undefined) merged.city = filter.city;
+  if (filter.exp !== undefined) merged.exp = filter.exp;
+  if (filter.salaryMin !== undefined) merged.salaryMin = filter.salaryMin;
+  if (filter.salaryMax !== undefined) merged.salaryMax = filter.salaryMax;
+
+  const where = buildWhere(merged);
+  const rows = db
+    .prepare(`select j.id from jobs j ${BEST_SCORE_JOIN} ${where.clause} order by j.id`)
+    .all(where.params) as unknown as Array<{ id: number }>;
+
+  return rows.map((row) => row.id);
 }

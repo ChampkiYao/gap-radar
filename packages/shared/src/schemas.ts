@@ -78,6 +78,8 @@ export const resumeInputSchema = z.object({
     .max(30)
     .default([]),
   years: z.coerce.number().int().min(0).max(60).nullable().default(null),
+  degree: z.string().trim().max(20).default(''),
+  city: z.string().trim().max(50).default(''),
 });
 
 export type ResumeInput = z.infer<typeof resumeInputSchema>;

@@ -6,10 +6,16 @@
  */
 
 import { Router } from 'express';
+import { analysesRouter } from './analyses';
 import { healthRouter } from './health';
 import { jobsRouter } from './jobs';
+import { resumesRouter } from './resumes';
+import { settingsRouter } from './settings';
 
 export const apiRouter: Router = Router();
 
 apiRouter.use(healthRouter);
+apiRouter.use(settingsRouter);
+apiRouter.use(resumesRouter);
 apiRouter.use(jobsRouter);
+apiRouter.use(analysesRouter);

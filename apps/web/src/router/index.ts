@@ -31,6 +31,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
  */
 const VIEW_COMPONENTS: Record<string, RouteRecordRaw['component']> = {
   '/jobs': () => import('@/views/JobsView.vue'),
+  '/resume': () => import('@/views/ResumeView.vue'),
+  '/analysis': () => import('@/views/AnalysisView.vue'),
+  '/settings': () => import('@/views/SettingsView.vue'),
 };
 
 const routes: RouteRecordRaw[] = [

@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiError } from './lib/errors';
 import { closeDb, getDb } from './db/client';
+import { markInterruptedAnalyses } from './services/analysis/runner';
 import { env, hasLlmKey, REPO_ROOT } from './env';
 import { apiRouter } from './routes';
 
@@ -65,7 +66,9 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 // 启动前先把库建好：表结构坏了要在这里炸，而不是等第一个请求。
-getDb();
+const db = getDb();
+// 上次退出时还在跑的批次，重启后标为 paused，避免前端一直转圈。
+markInterruptedAnalyses(db);
 
 const server = app.listen(env.PORT, '127.0.0.1', () => {
   console.log(`[gap-radar] API   http://127.0.0.1:${env.PORT}/api/health`);

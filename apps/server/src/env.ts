@@ -5,7 +5,7 @@
  * 数值一律用 `z.coerce`，因为环境变量天生是字符串。
  */
 
-import 'dotenv/config';
+import { config as loadDotenv } from 'dotenv';
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,11 @@ import { z } from 'zod';
 
 /** 仓库根目录（apps/server/src/env.ts 往上三层）。 */
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/** 环境变量文件固定在仓库根：`pnpm --filter` 启动时 cwd 是 apps/server，不能依赖 cwd。 */
+export const ENV_FILE = resolve(REPO_ROOT, '.env');
+
+loadDotenv({ path: ENV_FILE, quiet: true });
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8788),
@@ -68,5 +73,4 @@ export const DATA_DIR = resolve(REPO_ROOT, 'data');
 export const hasLlmKey = env.LLM_API_KEY.trim().length > 0;
 
 /** 便于启动时一眼确认文件加载成功。 */
-export const ENV_FILE = resolve(REPO_ROOT, '.env');
 export const hasEnvFile = existsSync(ENV_FILE);

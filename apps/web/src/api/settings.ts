@@ -1,0 +1,40 @@
+/**
+ * LLM 设置接口封装。
+ *
+ * 注意：响应里没有 key 原文，只有 apiKeySet；保存时传空字符串表示「不改」。
+ */
+
+import type { LlmSettingsPublic } from '@gap/shared';
+import { get, post, request } from './client';
+
+/** 连通性测试结果。 */
+export interface LlmTestResult {
+  latencyMs: number;
+  model: string;
+  baseUrl: string;
+  sample: string;
+  tokens: number;
+}
+
+/** 读取当前配置。 */
+export function fetchLlmSettings(): Promise<LlmSettingsPublic> {
+  return get<LlmSettingsPublic>('/settings/llm');
+}
+
+/** 保存配置；apiKey 传 'clear' 表示清空。 */
+export function saveLlmSettings(patch: {
+  baseUrl?: string;
+  model?: string;
+  temperature?: number;
+  apiKey?: string | 'clear';
+}): Promise<LlmSettingsPublic> {
+  return request<LlmSettingsPublic>('/settings/llm', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });
+}
+
+/** 真发一次最小请求验证 key。 */
+export function testLlm(): Promise<LlmTestResult> {
+  return post<LlmTestResult>('/settings/llm/test', {});
+}

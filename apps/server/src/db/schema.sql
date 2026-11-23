@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS resume (
   skills_json   TEXT NOT NULL DEFAULT '[]',
   projects_json TEXT NOT NULL DEFAULT '[]',
   years         INTEGER,
+  -- 硬性条件：学历与城市，直接影响 hard 子分（20%）
+  degree        TEXT NOT NULL DEFAULT '',
+  city          TEXT NOT NULL DEFAULT '',
   is_active     INTEGER NOT NULL DEFAULT 0,
   updated_at    TEXT NOT NULL
 );
@@ -78,6 +81,13 @@ CREATE TABLE IF NOT EXISTS matches (
   PRIMARY KEY (analysis_id, job_id)
 );
 CREATE INDEX IF NOT EXISTS idx_matches_score ON matches (analysis_id, score DESC);
+
+-- 批次包含哪些岗位：落库而不是每次重算筛选，保证「跑一半改了筛选」不影响本次结果
+CREATE TABLE IF NOT EXISTS analysis_jobs (
+  analysis_id TEXT NOT NULL REFERENCES analysis(id) ON DELETE CASCADE,
+  job_id      INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  PRIMARY KEY (analysis_id, job_id)
+);
 
 CREATE TABLE IF NOT EXISTS gap_reports (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,3 +131,10 @@ CREATE TABLE IF NOT EXISTS crawl_logs (
   at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_crawl_logs_task ON crawl_logs (task_id, id);
+
+-- 少量运行配置（LLM 配置等）。用 key-value 存 JSON，避免每加一个配置就改表。
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
