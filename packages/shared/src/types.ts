@@ -169,7 +169,14 @@ export interface GapReport {
 }
 
 /** 采集任务状态。 */
-export type CrawlStatus = 'idle' | 'running' | 'paused' | 'done' | 'failed' | 'blocked';
+export type CrawlStatus =
+  | 'idle'
+  | 'waiting_login'
+  | 'running'
+  | 'paused'
+  | 'done'
+  | 'failed'
+  | 'blocked';
 
 /** 采集任务（P1）。 */
 export interface CrawlTask {

@@ -44,6 +44,8 @@ const envSchema = z.object({
   CRAWL_DETAIL_DELAY_MIN_MS: z.coerce.number().int().min(200).default(800),
   CRAWL_DETAIL_DELAY_MAX_MS: z.coerce.number().int().min(200).default(1500),
   CRAWL_MAX_PAGES: z.coerce.number().int().min(1).max(50).default(10),
+  /** 等待人工登录的最长时间（毫秒）：扫码 + 短信可能花几分钟。 */
+  CRAWL_LOGIN_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(1_800_000).default(300_000),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -65,6 +65,9 @@ function migrate(db: Db): void {
   ensureColumn(db, 'resume', 'degree', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'resume', 'city', "TEXT NOT NULL DEFAULT ''");
 
+  // 状态枚举加过值（waiting_login），SQLite 的 CHECK 约束改不了，只能重建表
+  ensureCrawlStatusConstraint(db);
+
   const row = db.pragma('user_version', { simple: true });
   const version = typeof row === 'number' ? row : 0;
 
@@ -78,4 +81,49 @@ function ensureColumn(db: Db, table: string, column: string, definition: string)
   const columns = db.pragma(`table_info(${table})`) as Array<{ name: string }>;
   if (columns.some((item) => item.name === column)) return;
   db.exec(`alter table ${table} add column ${column} ${definition}`);
+}
+
+/**
+ * 老库的 `crawl_tasks.status` CHECK 里没有 `waiting_login`，写入会被约束拒绝。
+ *
+ * SQLite 不能 ALTER CHECK，只能「建新表 → 搬数据 → 删旧表 → 改名」。
+ * 期间关掉外键，避免 DROP 时把 crawl_logs 的级联删掉。
+ */
+function ensureCrawlStatusConstraint(db: Db): void {
+  const row = db
+    .prepare("select sql from sqlite_master where type = 'table' and name = 'crawl_tasks'")
+    .get() as { sql: string } | undefined;
+
+  if (!row || row.sql.includes('waiting_login')) return;
+
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.exec(`
+      CREATE TABLE crawl_tasks_new (
+        id          TEXT PRIMARY KEY,
+        keyword     TEXT NOT NULL,
+        city        TEXT NOT NULL DEFAULT '深圳',
+        max_pages   INTEGER NOT NULL DEFAULT 5,
+        pages_done  INTEGER NOT NULL DEFAULT 0,
+        status      TEXT NOT NULL CHECK (status IN
+                      ('idle','waiting_login','running','paused','done','failed','blocked')),
+        fetched     INTEGER NOT NULL DEFAULT 0,
+        inserted    INTEGER NOT NULL DEFAULT 0,
+        failed      INTEGER NOT NULL DEFAULT 0,
+        cursor_json TEXT NOT NULL DEFAULT '{}',
+        last_error  TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+      );
+      INSERT INTO crawl_tasks_new
+        (id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed, cursor_json, last_error, created_at, updated_at)
+      SELECT
+        id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed, cursor_json, last_error, created_at, updated_at
+      FROM crawl_tasks;
+      DROP TABLE crawl_tasks;
+      ALTER TABLE crawl_tasks_new RENAME TO crawl_tasks;
+    `);
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
 }

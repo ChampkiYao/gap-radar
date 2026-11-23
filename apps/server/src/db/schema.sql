@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS crawl_tasks (
   max_pages   INTEGER NOT NULL DEFAULT 5,
   pages_done  INTEGER NOT NULL DEFAULT 0,
   status      TEXT NOT NULL CHECK (status IN
-                ('idle','running','paused','done','failed','blocked')),
+                ('idle','waiting_login','running','paused','done','failed','blocked')),
   fetched     INTEGER NOT NULL DEFAULT 0,
   inserted    INTEGER NOT NULL DEFAULT 0,
   failed      INTEGER NOT NULL DEFAULT 0,

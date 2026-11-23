@@ -14,7 +14,7 @@ import type { Db } from '../../db/client';
 import { env } from '../../env';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { getBrowserContext } from './browser';
-import { collectSearchPage, CrawlBlockedError, fetchJobDetail } from './boss';
+import { collectSearchPage, CrawlBlockedError, fetchJobDetail, hasAuthCookie, LOGIN_URL } from './boss';
 import { saveBossJob } from './saver';
 
 interface CrawlTaskRow {
@@ -35,6 +35,7 @@ interface CrawlTaskRow {
 
 const VALID_STATUS: readonly CrawlStatus[] = [
   'idle',
+  'waiting_login',
   'running',
   'paused',
   'done',
@@ -125,7 +126,7 @@ export function pauseCrawlTask(db: Db, id: string): CrawlTask {
 export function resumeCrawlTask(db: Db, id: string): CrawlTask {
   const task = getCrawlTask(db, id);
   if (!task) throw notFound(`任务 ${id} 不存在`);
-  if (task.status !== 'paused' && task.status !== 'blocked') {
+  if (task.status !== 'paused' && task.status !== 'blocked' && task.status !== 'waiting_login') {
     throw conflict(`任务当前状态是 ${task.status}，不能续爬`);
   }
 
@@ -159,11 +160,30 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
   const task = getCrawlTask(db, taskId);
   if (!task) return;
 
-  setStatus(db, taskId, 'running');
   addLog(db, taskId, 'info', '启动浏览器（首次会弹出登录窗口）…');
 
   const context = await getBrowserContext();
-  const page = await context.newPage();
+  // 复用已有页面：每跑一次多开一个窗口，用户会以为在「闪烁」
+  const page = context.pages()[0] ?? (await context.newPage());
+
+  // 登录优先：没登录就停在登录页等人扫码，绝不在登录页上打搜索接口
+  const cookies = await context.cookies('https://www.zhipin.com');
+  if (!hasAuthCookie(cookies)) {
+    setStatus(db, taskId, 'waiting_login');
+    addLog(db, taskId, 'info', '等待登录：请在弹出的窗口扫码或短信登录（最长 5 分钟）');
+
+    await page
+      .goto(LOGIN_URL, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+      .catch(() => undefined);
+
+    const loggedIn = await waitForLogin(db, taskId, context);
+    if (!loggedIn) {
+      throw new CrawlBlockedError('等待登录超时或任务已暂停；点「续爬」会再次等待登录');
+    }
+    addLog(db, taskId, 'info', '检测到登录态，开始采集');
+  }
+
+  setStatus(db, taskId, 'running');
 
   let fetched = task.fetched;
   let inserted = task.inserted;
@@ -256,6 +276,43 @@ function isRunning(db: Db, taskId: string): boolean {
     | { status: string }
     | undefined;
   return row?.status === 'running';
+}
+
+/**
+ * 等用户登录：每 2 秒查一次 cookie，30 秒打一条剩余时间日志。
+ *
+ * 用 cookie 判断而不是「找页面上某个元素」：登录页结构会变，cookie 名更稳定。
+ */
+async function waitForLogin(
+  db: Db,
+  taskId: string,
+  context: Awaited<ReturnType<typeof getBrowserContext>>,
+  timeoutMs: number = env.CRAWL_LOGIN_TIMEOUT_MS,
+): Promise<boolean> {
+  const startedAt = Date.now();
+  let lastNotice = startedAt;
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const row = db.prepare('select status from crawl_tasks where id = ?').get(taskId) as
+      | { status: string }
+      | undefined;
+
+    // 等待期间允许被暂停，暂停后不再轮询
+    if (row?.status !== 'waiting_login') return false;
+
+    const cookies = await context.cookies('https://www.zhipin.com').catch(() => []);
+    if (hasAuthCookie(cookies)) return true;
+
+    if (Date.now() - lastNotice >= 30_000) {
+      const left = Math.max(0, Math.round((timeoutMs - (Date.now() - startedAt)) / 1000));
+      addLog(db, taskId, 'info', `仍在等待登录…剩余 ${left} 秒（窗口里扫码即可）`);
+      lastNotice = Date.now();
+    }
+
+    await sleep(2000);
+  }
+
+  return false;
 }
 
 function setStatus(db: Db, taskId: string, status: CrawlStatus, error?: string): void {

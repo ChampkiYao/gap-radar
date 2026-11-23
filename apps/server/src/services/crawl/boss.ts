@@ -121,6 +121,21 @@ export function parseSearchPayload(raw: unknown): BossJobSummary[] {
   return jobs;
 }
 
+/** 登录成功后 BOSS 会种下的 cookie（任意一个存在即视为已登录）。 */
+export const AUTH_COOKIE_NAMES = ['bst', 'zp_token', 'wt2', 'zp_at', 'at'] as const;
+
+/** 登录页地址（直接打开，不触发搜索接口）。 */
+export const LOGIN_URL = 'https://www.zhipin.com/web/user/?ka=header-login';
+
+/** 判断一组 cookie 里是否已有登录态。 */
+export function hasAuthCookie(cookies: Array<{ name: string; value: string }>): boolean {
+  return cookies.some(
+    (cookie) =>
+      AUTH_COOKIE_NAMES.includes(cookie.name as (typeof AUTH_COOKIE_NAMES)[number]) &&
+      cookie.value.trim().length > 0,
+  );
+}
+
 /**
  * 打开搜索页并截获 joblist 响应。
  *
@@ -154,9 +169,16 @@ export async function collectSearchPage(
     throw new CrawlBlockedError('接口返回 403，已停止采集，请稍后再试');
   }
 
-  const payload: unknown = await response.json().catch(() => null);
-  if (payload === null) {
-    throw new CrawlBlockedError('职位列表不是合法 JSON，可能被风控拦截');
+  // 风控时接口可能回 200 + HTML（安全校验页），这里明确区分「不是 JSON」
+  const text = await response.text().catch(() => '');
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    const snippet = text.slice(0, 120).replace(/\s+/g, ' ');
+    throw new CrawlBlockedError(
+      `职位列表返回的不是 JSON（HTTP ${response.status()}），多半是安全校验页：${snippet || '无内容'}`,
+    );
   }
 
   return parseSearchPayload(payload);

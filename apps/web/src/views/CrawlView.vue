@@ -9,6 +9,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import type { CrawlLog, CrawlTask } from '@gap/shared';
 import {
+  closeCrawlBrowser,
   createCrawlTask,
   fetchCrawlLogs,
   fetchCrawlTask,
@@ -140,13 +141,14 @@ function statusType(status: CrawlTask['status']): 'success' | 'warning' | 'dange
   if (status === 'done') return 'success';
   if (status === 'running') return 'primary';
   if (status === 'blocked' || status === 'failed') return 'danger';
-  if (status === 'paused') return 'warning';
+  if (status === 'paused' || status === 'waiting_login') return 'warning';
   return 'info';
 }
 
 function statusText(status: CrawlTask['status']): string {
   const map: Record<CrawlTask['status'], string> = {
     idle: '待开始',
+    waiting_login: '等待登录',
     running: '采集中',
     paused: '已暂停',
     done: '已完成',
@@ -154,6 +156,16 @@ function statusText(status: CrawlTask['status']): string {
     blocked: '已中断（需人工）',
   };
   return map[status];
+}
+
+/** 关掉采集窗口（任务记录保留）。 */
+async function closeBrowser(): Promise<void> {
+  try {
+    await closeCrawlBrowser();
+    ElMessage.success('采集窗口已关闭');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '关闭失败');
+  }
 }
 
 function time(iso: string): string {
@@ -228,6 +240,15 @@ function time(iso: string): string {
           </div>
 
           <el-alert
+            v-if="task.status === 'waiting_login'"
+            title="请在弹出的 Chrome 窗口里扫码/短信登录，登录成功后会自动开始抓取（最长等 5 分钟）"
+            type="warning"
+            show-icon
+            :closable="false"
+            class="risk"
+          />
+
+          <el-alert
             v-if="task.status === 'blocked' || task.status === 'failed'"
             :title="task.lastError || '任务中断'"
             type="error"
@@ -239,12 +260,13 @@ function time(iso: string): string {
           <div class="actions">
             <el-button v-if="task.status === 'running'" @click="pause">暂停</el-button>
             <el-button
-              v-if="task.status === 'paused' || task.status === 'blocked'"
+              v-if="task.status === 'paused' || task.status === 'blocked' || task.status === 'waiting_login'"
               type="primary"
               @click="resume"
             >
               续爬
             </el-button>
+            <el-button @click="closeBrowser">关闭采集窗口</el-button>
             <span class="muted small">
               每页间隔 2-4 秒、每条详情 0.8-1.5 秒；遇到验证码会停止
             </span>

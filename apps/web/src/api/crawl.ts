@@ -38,3 +38,8 @@ export function resumeCrawlTask(id: string): Promise<CrawlTask> {
 export function fetchCrawlLogs(id: string, after = 0): Promise<{ items: CrawlLog[] }> {
   return get<{ items: CrawlLog[] }>(`/crawl/tasks/${id}/logs?after=${after}`);
 }
+
+/** 兜底：关掉采集用的浏览器窗口（任务记录保留）。 */
+export function closeCrawlBrowser(): Promise<{ closed: boolean }> {
+  return post<{ closed: boolean }>('/crawl/browser/close', {});
+}

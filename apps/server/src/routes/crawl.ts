@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
+import { closeBrowserContext } from '../services/crawl/browser';
 import {
   createCrawlTask,
   getCrawlTask,
@@ -28,8 +29,7 @@ const createSchema = z.object({
 });
 
 /** POST /api/crawl/tasks */
-crawlRouter.post('/crawl/tasks', (req, res) => {
-  const parsed = createSchema.safeParse(req.body);
+crawlRouter.post('/crawl/tasks', (req, res) => {  const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) throw badRequest('参数不合法', parsed.error.issues);
 
   const db = getDb();
@@ -46,6 +46,12 @@ crawlRouter.post('/crawl/tasks', (req, res) => {
 /** GET /api/crawl/tasks */
 crawlRouter.get('/crawl/tasks', (_req, res) => {
   res.json({ ok: true, data: listCrawlTasks(getDb()) });
+});
+
+/** POST /api/crawl/browser/close —— 兜底：关掉采集窗口（任务与日志保留）。 */
+crawlRouter.post('/crawl/browser/close', async (_req, res) => {
+  await closeBrowserContext();
+  res.json({ ok: true, data: { closed: true } });
 });
 
 /** GET /api/crawl/tasks/:id */
