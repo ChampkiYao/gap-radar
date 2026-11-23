@@ -1,0 +1,40 @@
+/**
+ * 采集任务接口封装。
+ */
+
+import type { CrawlLog, CrawlTask } from '@gap/shared';
+import { get, post } from './client';
+
+/** 新建并开始采集。 */
+export function createCrawlTask(input: {
+  keyword: string;
+  city: string;
+  maxPages: number;
+}): Promise<CrawlTask> {
+  return post<CrawlTask>('/crawl/tasks', input);
+}
+
+/** 最近的任务列表。 */
+export function fetchCrawlTasks(): Promise<CrawlTask[]> {
+  return get<CrawlTask[]>('/crawl/tasks');
+}
+
+/** 单个任务状态（轮询用）。 */
+export function fetchCrawlTask(id: string): Promise<CrawlTask> {
+  return get<CrawlTask>(`/crawl/tasks/${id}`);
+}
+
+/** 暂停。 */
+export function pauseCrawlTask(id: string): Promise<CrawlTask> {
+  return post<CrawlTask>(`/crawl/tasks/${id}/pause`, {});
+}
+
+/** 续爬。 */
+export function resumeCrawlTask(id: string): Promise<CrawlTask> {
+  return post<CrawlTask>(`/crawl/tasks/${id}/resume`, {});
+}
+
+/** 增量日志（after 传上次最大 id）。 */
+export function fetchCrawlLogs(id: string, after = 0): Promise<{ items: CrawlLog[] }> {
+  return get<{ items: CrawlLog[] }>(`/crawl/tasks/${id}/logs?after=${after}`);
+}

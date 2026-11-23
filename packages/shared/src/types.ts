@@ -187,6 +187,14 @@ export interface CrawlTask {
   updatedAt: string;
 }
 
+/** 采集日志一行。 */
+export interface CrawlLog {
+  id: number;
+  level: 'info' | 'warn' | 'error';
+  message: string;
+  at: string;
+}
+
 /** API 成功响应壳。 */
 export interface ApiOk<T> {
   ok: true;

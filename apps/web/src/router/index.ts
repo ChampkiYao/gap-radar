@@ -34,6 +34,7 @@ const VIEW_COMPONENTS: Record<string, RouteRecordRaw['component']> = {
   '/resume': () => import('@/views/ResumeView.vue'),
   '/analysis': () => import('@/views/AnalysisView.vue'),
   '/gap': () => import('@/views/GapView.vue'),
+  '/crawl': () => import('@/views/CrawlView.vue'),
   '/settings': () => import('@/views/SettingsView.vue'),
 };
 

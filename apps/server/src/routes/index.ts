@@ -7,6 +7,7 @@
 
 import { Router } from 'express';
 import { analysesRouter } from './analyses';
+import { crawlRouter } from './crawl';
 import { gapRouter } from './gap';
 import { healthRouter } from './health';
 import { jobsRouter } from './jobs';
@@ -21,3 +22,4 @@ apiRouter.use(resumesRouter);
 apiRouter.use(jobsRouter);
 apiRouter.use(analysesRouter);
 apiRouter.use(gapRouter);
+apiRouter.use(crawlRouter);

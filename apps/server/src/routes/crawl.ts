@@ -1,0 +1,77 @@
+/**
+ * 采集任务接口。
+ *
+ * 创建后立即开跑（202），前端轮询任务与日志；
+ * 暂停/续爬只改状态，真正的停点在 runner 的循环里检查。
+ */
+
+import { Router } from 'express';
+import { z } from 'zod';
+import { getDb } from '../db/client';
+import { badRequest, notFound } from '../lib/errors';
+import {
+  createCrawlTask,
+  getCrawlTask,
+  listCrawlLogs,
+  listCrawlTasks,
+  pauseCrawlTask,
+  resumeCrawlTask,
+  runCrawlTask,
+} from '../services/crawl/runner';
+
+export const crawlRouter: Router = Router();
+
+const createSchema = z.object({
+  keyword: z.string().trim().min(1).max(50),
+  city: z.string().trim().min(1).max(20).default('深圳'),
+  maxPages: z.coerce.number().int().min(1).max(10).default(5),
+});
+
+/** POST /api/crawl/tasks */
+crawlRouter.post('/crawl/tasks', (req, res) => {
+  const parsed = createSchema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('参数不合法', parsed.error.issues);
+
+  const db = getDb();
+  const task = createCrawlTask(db, parsed.data);
+
+  // 后台跑：浏览器启动 + 逐页抓取，可能要几分钟
+  void runCrawlTask(db, task.id).catch((error: unknown) => {
+    console.error('[crawl] 任务异常', error);
+  });
+
+  res.status(202).json({ ok: true, data: task });
+});
+
+/** GET /api/crawl/tasks */
+crawlRouter.get('/crawl/tasks', (_req, res) => {
+  res.json({ ok: true, data: listCrawlTasks(getDb()) });
+});
+
+/** GET /api/crawl/tasks/:id */
+crawlRouter.get('/crawl/tasks/:id', (req, res) => {
+  const task = getCrawlTask(getDb(), req.params.id);
+  if (!task) throw notFound(`任务 ${req.params.id} 不存在`);
+  res.json({ ok: true, data: task });
+});
+
+/** POST /api/crawl/tasks/:id/pause */
+crawlRouter.post('/crawl/tasks/:id/pause', (req, res) => {
+  res.json({ ok: true, data: pauseCrawlTask(getDb(), req.params.id) });
+});
+
+/** POST /api/crawl/tasks/:id/resume */
+crawlRouter.post('/crawl/tasks/:id/resume', (req, res) => {
+  res.json({ ok: true, data: resumeCrawlTask(getDb(), req.params.id) });
+});
+
+/** GET /api/crawl/tasks/:id/logs?after=0 */
+crawlRouter.get('/crawl/tasks/:id/logs', (req, res) => {
+  const after = Number(req.query['after'] ?? 0);
+  if (!Number.isFinite(after) || after < 0) throw badRequest('after 必须是非负数字');
+
+  const task = getCrawlTask(getDb(), req.params.id);
+  if (!task) throw notFound(`任务 ${req.params.id} 不存在`);
+
+  res.json({ ok: true, data: { items: listCrawlLogs(getDb(), task.id, after) } });
+});
