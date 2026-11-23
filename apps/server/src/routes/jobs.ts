@@ -7,10 +7,13 @@
 
 import { Router } from 'express';
 import { importJobsSchema, jobQuerySchema } from '@gap/shared';
+import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
+import { archiveJobs, archiveStale, stalePreview } from '../services/jobs/archive';
 import { importJobpilotRows } from '../services/jobs/import';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
+import { buildTriage } from '../services/jobs/triage';
 
 export const jobsRouter: Router = Router();
 
@@ -26,6 +29,56 @@ jobsRouter.get('/jobs', (req, res) => {
 /** GET /api/jobs/filters —— 下拉框与滑条的取值范围。 */
 jobsRouter.get('/jobs/filters', (_req, res) => {
   res.json({ ok: true, data: getJobFilters(getDb()) });
+});
+
+const triageQuerySchema = z.object({
+  analysisId: z.string().min(1),
+  minScore: z.coerce.number().int().min(0).max(100).default(45),
+  minSalary: z.coerce.number().int().min(0).max(200).default(12),
+});
+
+/** GET /api/jobs/triage —— 按匹配结果把岗位分成四档。 */
+jobsRouter.get('/jobs/triage', (req, res) => {
+  const parsed = triageQuerySchema.safeParse(req.query);
+  if (!parsed.success) throw badRequest('参数不合法：需要 analysisId', parsed.error.issues);
+
+  const result = buildTriage(getDb(), parsed.data.analysisId, {
+    minScore: parsed.data.minScore,
+    minSalary: parsed.data.minSalary,
+  });
+
+  if (!result) throw notFound(`批次 ${parsed.data.analysisId} 不存在`);
+  res.json({ ok: true, data: result });
+});
+
+const archiveSchema = z.object({ jobIds: z.array(z.number().int().positive()).min(1).max(2000) });
+
+/** POST /api/jobs/archive —— 归档指定岗位（软删除）。 */
+jobsRouter.post('/jobs/archive', (req, res) => {
+  const parsed = archiveSchema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('需要 { jobIds: number[] }', parsed.error.issues);
+
+  const archived = archiveJobs(getDb(), parsed.data.jobIds);
+  res.json({ ok: true, data: { archived } });
+});
+
+/** GET /api/jobs/stale?days=30 —— 预览过期岗位。 */
+jobsRouter.get('/jobs/stale', (req, res) => {
+  const days = Number(req.query['days'] ?? 30);
+  if (!Number.isInteger(days) || days < 1 || days > 365) {
+    throw badRequest('days 必须是 1-365 的整数');
+  }
+  res.json({ ok: true, data: stalePreview(getDb(), days) });
+});
+
+/** POST /api/jobs/stale/archive —— 归档过期岗位。 */
+jobsRouter.post('/jobs/stale/archive', (req, res) => {
+  const schema = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('days 必须是 1-365 的整数', parsed.error.issues);
+
+  const archived = archiveStale(getDb(), parsed.data.days);
+  res.json({ ok: true, data: { archived, days: parsed.data.days } });
 });
 
 /** GET /api/jobs/:id —— 含 JD 全文，供详情抽屉使用。 */

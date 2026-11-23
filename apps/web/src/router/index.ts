@@ -21,6 +21,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { path: '/resume', title: '简历', hint: 'Markdown 编辑 + 技能/项目结构化' },
   { path: '/analysis', title: '匹配工作台', hint: '单岗/批量匹配、进度、花费统计' },
   { path: '/gap', title: '缺口报告', hint: 'Top5 缺口 + 出现率 + 优先级 + 导出 Markdown' },
+  { path: '/triage', title: '整理', hint: '过期清理 + 低性价比/不匹配归档（可转岗单独保留）' },
   { path: '/crawl', title: '采集', hint: 'Playwright 采集、限速、暂停/续爬（P1）' },
   { path: '/settings', title: '设置', hint: 'LLM 配置、计价参数、缓存清理' },
 ];
@@ -34,6 +35,7 @@ const VIEW_COMPONENTS: Record<string, RouteRecordRaw['component']> = {
   '/resume': () => import('@/views/ResumeView.vue'),
   '/analysis': () => import('@/views/AnalysisView.vue'),
   '/gap': () => import('@/views/GapView.vue'),
+  '/triage': () => import('@/views/TriageView.vue'),
   '/crawl': () => import('@/views/CrawlView.vue'),
   '/settings': () => import('@/views/SettingsView.vue'),
 };

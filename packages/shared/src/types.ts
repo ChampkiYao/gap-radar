@@ -261,6 +261,39 @@ export interface ImportSummary {
   invalid: Array<{ index: number; reason: string }>;
 }
 
+/** 岗位整理的分档。 */
+export type TriageBucketName = 'recommended' | 'transferable' | 'lowValue' | 'mismatch';
+
+/** 整理结果里的单个岗位。 */
+export interface TriageJob {
+  jobId: number;
+  title: string;
+  company: string;
+  salaryText: string;
+  salaryMax: number | null;
+  score: number;
+  /** 为什么被分到这一档（人话，可直接展示）。 */
+  reason: string;
+  missingSkills: string[];
+}
+
+/** 岗位整理结果。 */
+export interface TriageResult {
+  analysisId: string;
+  thresholds: { minScore: number; minSalary: number };
+  buckets: Record<TriageBucketName, TriageJob[]>;
+  counts: Record<TriageBucketName, number>;
+  /** 建议归档的 id：低性价比 + 不匹配（不含可转岗）。 */
+  archiveCandidateIds: number[];
+}
+
+/** 过期岗位预览。 */
+export interface StalePreview {
+  days: number;
+  count: number;
+  samples: Array<{ id: number; title: string; company: string; fetchedAt: string }>;
+}
+
 /** 匹配结果 + 岗位摘要（前端结果表一次拿全，免得再查 N 次）。 */
 export interface MatchListItem extends MatchResult {
   job: {

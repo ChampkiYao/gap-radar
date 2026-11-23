@@ -21,7 +21,8 @@ interface WhereParts {
 
 /** 把筛选条件翻译成 WHERE 片段（命名参数防注入）。 */
 function buildWhere(query: JobQuery): WhereParts {
-  const conditions: string[] = [];
+  // 归档岗位（过期清理 / 整理）默认不参与列表、筛选与匹配
+  const conditions: string[] = ["j.archived_at = ''"];
   const params: Record<string, unknown> = {};
 
   if (query.q) {
@@ -112,21 +113,25 @@ export function getJobFilters(db: Db): JobFilters {
     (db.prepare(sql).all() as unknown as Array<{ value: string }>).map((row) => row.value);
 
   const cities = pick(
-    "select distinct city as value from jobs where city <> '' order by city",
+    "select distinct city as value from jobs where city <> '' and archived_at = '' order by city",
   );
   const experiences = pick(
-    "select distinct experience as value from jobs where experience <> '' order by experience",
+    "select distinct experience as value from jobs where experience <> '' and archived_at = '' order by experience",
   );
   const degrees = pick(
-    "select distinct degree as value from jobs where degree <> '' order by degree",
+    "select distinct degree as value from jobs where degree <> '' and archived_at = '' order by degree",
   );
 
   const range = db
-    .prepare('select min(salary_min) as min, max(salary_max) as max, count(*) as total from jobs')
+    .prepare(
+      "select min(salary_min) as min, max(salary_max) as max, count(*) as total from jobs where archived_at = ''",
+    )
     .get() as { min: number | null; max: number | null; total: number } | undefined;
 
   // 技能频次：283 条岗位的 JSON 展开，内存里数一遍就够；数据量再大才需要建关联表。
-  const skillRows = db.prepare('select skills_json from jobs').all() as unknown as Array<{
+  const skillRows = db
+    .prepare("select skills_json from jobs where archived_at = ''")
+    .all() as unknown as Array<{
     skills_json: string;
   }>;
   const counter = new Map<string, number>();

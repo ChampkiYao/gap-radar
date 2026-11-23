@@ -65,6 +65,7 @@ function migrate(db: Db): void {
   ensureColumn(db, 'resume', 'degree', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'resume', 'city', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'matches', 'greeting', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'jobs', 'archived_at', "TEXT NOT NULL DEFAULT ''");
   // 采集条件先补列，再做重建（重建 SQL 会带上这一列）
   ensureColumn(db, 'crawl_tasks', 'filters_json', "TEXT NOT NULL DEFAULT '{}'");
 

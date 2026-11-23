@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   jd_text        TEXT    NOT NULL DEFAULT '',
   url            TEXT    NOT NULL DEFAULT '',
   fetched_at     TEXT    NOT NULL,
+  -- 软删除：过期清理 / 低性价比整理都只打时间戳，数据可恢复
+  archived_at    TEXT    NOT NULL DEFAULT '',
   UNIQUE (source, encrypt_job_id)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_salary ON jobs (salary_min, salary_max);

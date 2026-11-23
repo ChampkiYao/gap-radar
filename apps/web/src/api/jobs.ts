@@ -11,6 +11,8 @@ import type {
   JobFilters,
   JobListItem,
   PageResult,
+  StalePreview,
+  TriageResult,
 } from '@gap/shared';
 import { get, post } from './client';
 
@@ -61,4 +63,33 @@ export function fetchJob(id: number): Promise<Job> {
 /** 导入 jobpilot 导出的 items。 */
 export function importJobs(items: unknown[]): Promise<ImportSummary> {
   return post<ImportSummary>('/jobs/import', { source: 'boss', items });
+}
+
+/** 岗位整理：按批次匹配结果分四档。 */
+export function fetchTriage(params: {
+  analysisId: string;
+  minScore: number;
+  minSalary: number;
+}): Promise<TriageResult> {
+  const search = new URLSearchParams({
+    analysisId: params.analysisId,
+    minScore: String(params.minScore),
+    minSalary: String(params.minSalary),
+  });
+  return get<TriageResult>(`/jobs/triage?${search.toString()}`);
+}
+
+/** 归档岗位（软删除）。 */
+export function archiveJobs(jobIds: number[]): Promise<{ archived: number }> {
+  return post<{ archived: number }>('/jobs/archive', { jobIds });
+}
+
+/** 预览过期岗位。 */
+export function fetchStaleJobs(days: number): Promise<StalePreview> {
+  return get<StalePreview>(`/jobs/stale?days=${days}`);
+}
+
+/** 归档过期岗位。 */
+export function archiveStaleJobs(days: number): Promise<{ archived: number; days: number }> {
+  return post<{ archived: number; days: number }>('/jobs/stale/archive', { days });
 }
