@@ -9,6 +9,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type { AnalysisDetail, MatchListItem, Resume } from '@gap/shared';
+import type { EChartsOption } from 'echarts';
+import EChart from '@/components/EChart.vue';
 import {
   cancelAnalysis,
   createAnalysis,
@@ -46,6 +48,36 @@ const percent = computed(() => {
 });
 
 const costText = computed(() => `$${(current.value?.costUsd ?? 0).toFixed(4)}`);
+
+/** 分数-薪资散点：一眼看出「钱多分低」和「分高钱少」的分布。 */
+const scatterOption = computed<EChartsOption>(() => {
+  const points = items.value
+    .filter((item) => item.job.salaryMax !== null)
+    .map((item) => [item.job.salaryMax ?? 0, item.score, item.job.title] as const);
+
+  return {
+    grid: { left: 50, right: 30, top: 24, bottom: 40 },
+    xAxis: { type: 'value', name: '月薪上限 K', min: 0 },
+    yAxis: { type: 'value', name: '匹配分', min: 0, max: 100 },
+    tooltip: {
+      trigger: 'item',
+      formatter: (params) => {
+        if (typeof params !== 'object' || params === null) return '';
+        const value = (params as { value?: unknown }).value;
+        if (!Array.isArray(value)) return '';
+        return `${String(value[2])}<br/>薪资 ${String(value[0])}K · 分数 ${String(value[1])}`;
+      },
+    },
+    series: [
+      {
+        type: 'scatter',
+        symbolSize: 10,
+        data: points.map((point) => [point[0], point[1], point[2]]),
+        itemStyle: { color: '#5b8ff9', opacity: 0.75 },
+      },
+    ],
+  };
+});
 
 onMounted(async () => {
   await loadResumes();
@@ -382,6 +414,16 @@ function statusText(status: AnalysisDetail['status']): string {
       </el-table>
     </el-card>
 
+    <el-card v-if="items.length > 0" shadow="never" class="chart-card">
+      <template #header>
+        <div class="result-header">
+          <span>分数 - 薪资分布</span>
+          <span class="muted small">横轴薪资上限（K），纵轴匹配分；悬停看岗位</span>
+        </div>
+      </template>
+      <EChart :option="scatterOption" height="320px" />
+    </el-card>
+
     <el-dialog v-model="dialogVisible" title="匹配详情" width="640px">
       <template v-if="selectedMatch">
         <div class="dialog-head">
@@ -510,6 +552,10 @@ function statusText(status: AnalysisDetail['status']): string {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+}
+
+.chart-card {
+  margin-top: 12px;
 }
 
 .job-title {

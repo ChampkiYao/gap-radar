@@ -152,6 +152,7 @@ interface MatchRow {
   company: string;
   city: string;
   salary_text: string;
+  salary_max: number | null;
   experience: string;
   degree: string;
   source: string;
@@ -191,6 +192,7 @@ function mapMatch(row: MatchRow, analysisId: string): MatchListItem {
       company: row.company,
       city: row.city,
       salaryText: row.salary_text,
+      salaryMax: row.salary_max,
       experience: row.experience,
       degree: row.degree,
       source: row.source === 'manual' ? 'manual' : 'boss',
@@ -199,7 +201,7 @@ function mapMatch(row: MatchRow, analysisId: string): MatchListItem {
 }
 
 const MATCH_SELECT = `
-  select m.*, j.title, j.company, j.city, j.salary_text, j.experience, j.degree, j.source
+  select m.*, j.title, j.company, j.city, j.salary_text, j.salary_max, j.experience, j.degree, j.source
   from matches m join jobs j on j.id = m.job_id
 `;
 

@@ -7,9 +7,12 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { AnalysisDetail, GapReport, SkillGap } from '@gap/shared';
+import type { AnalysisDetail, GapReport, SkillGap, SalaryBucket } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
 import { downloadGapMarkdown, fetchGap, generateGap } from '@/api/gap';
+import { fetchSalaryDistribution } from '@/api/stats';
+import EChart from '@/components/EChart.vue';
+import type { EChartsOption } from 'echarts';
 
 const route = useRoute();
 
@@ -23,18 +26,63 @@ const selectedAnalysis = computed(() =>
   analyses.value.find((item) => item.id === selectedId.value) ?? null,
 );
 
+/** 薪资分布（全库，不受报告批次影响）。 */
+const salaryBuckets = ref<SalaryBucket[]>([]);
+
+/** 缺口频率条形图：取 Top10，横向条形更好读。 */
+const gapChartOption = computed<EChartsOption>(() => {
+  const top = [...(report.value?.gaps ?? [])].slice(0, 10).reverse();
+  return {
+    grid: { left: 90, right: 30, top: 10, bottom: 20 },
+    xAxis: { type: 'value', name: '出现率 %' },
+    yAxis: { type: 'category', data: top.map((gap) => gap.skill) },
+    tooltip: { trigger: 'axis', valueFormatter: (value) => `${value}%` },
+    series: [
+      {
+        type: 'bar',
+        data: top.map((gap) => Number((gap.rate * 100).toFixed(1))),
+        itemStyle: { color: '#5b8ff9', borderRadius: [0, 4, 4, 0] },
+        label: { show: true, position: 'right', formatter: '{c}%', fontSize: 11 },
+      },
+    ],
+  };
+});
+
+/** 薪资分布柱状图。 */
+const salaryChartOption = computed<EChartsOption>(() => ({
+  grid: { left: 40, right: 20, top: 20, bottom: 30 },
+  xAxis: { type: 'category', data: salaryBuckets.value.map((item) => item.label) },
+  yAxis: { type: 'value', name: '岗位数' },
+  tooltip: { trigger: 'axis' },
+  series: [
+    {
+      type: 'bar',
+      data: salaryBuckets.value.map((item) => item.count),
+      itemStyle: { color: '#61ddaa', borderRadius: [4, 4, 0, 0] },
+      label: { show: true, position: 'top', fontSize: 11 },
+    },
+  ],
+}));
+
 onMounted(async () => {
   await loadAnalyses();
+  try {
+    salaryBuckets.value = (await fetchSalaryDistribution()).buckets;
+  } catch {
+    salaryBuckets.value = [];
+  }
 });
 
 async function loadAnalyses(): Promise<void> {
   try {
     analyses.value = await fetchAnalyses();
     const fromQuery = typeof route.query['analysisId'] === 'string' ? route.query['analysisId'] : '';
+    // 默认选样本最大的已完成批次：报告才有意义
+    const bySize = [...analyses.value]
+      .filter((item) => item.status === 'done')
+      .sort((a, b) => b.jobCount - a.jobCount);
     const preferred =
-      analyses.value.find((item) => item.id === fromQuery) ??
-      analyses.value.find((item) => item.status === 'done') ??
-      analyses.value[0];
+      analyses.value.find((item) => item.id === fromQuery) ?? bySize[0] ?? analyses.value[0];
 
     if (preferred) {
       selectedId.value = preferred.id;
@@ -171,6 +219,21 @@ function percent(rate: number): string {
         </div>
       </el-card>
 
+      <el-row :gutter="16" class="charts">
+        <el-col :span="14">
+          <el-card shadow="never">
+            <template #header>缺口频率 Top10</template>
+            <EChart :option="gapChartOption" height="320px" />
+          </el-card>
+        </el-col>
+        <el-col :span="10">
+          <el-card shadow="never">
+            <template #header>薪资分布（全库在库岗位，按下限）</template>
+            <EChart :option="salaryChartOption" height="320px" />
+          </el-card>
+        </el-col>
+      </el-row>
+
       <el-row :gutter="16">
         <el-col :span="16">
           <el-card shadow="never">
@@ -290,6 +353,10 @@ function percent(rate: number): string {
 }
 
 .summary-card {
+  margin-bottom: 16px;
+}
+
+.charts {
   margin-bottom: 16px;
 }
 

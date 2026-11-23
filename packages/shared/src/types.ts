@@ -337,11 +337,19 @@ export interface MatchListItem extends MatchResult {
     company: string;
     city: string;
     salaryText: string;
+    /** 月薪上限（K），散点图用；未标薪资为 null。 */
+    salaryMax: number | null;
     experience: string;
     degree: string;
     /** 岗位来源，手动粘贴的会标 manual。 */
     source: JobSource;
   };
+}
+
+/** 薪资分布的一个区间。 */
+export interface SalaryBucket {
+  label: string;
+  count: number;
 }
 
 /** 批次详情：批次本体 + 简历名 + 预估剩余时间（秒）。 */
