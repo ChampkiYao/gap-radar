@@ -8,6 +8,7 @@
 import type { Job, JobFilters, JobListItem, JobQuery, PageResult } from '@gap/shared';
 import { jobQuerySchema } from '@gap/shared';
 import type { Db } from '../../db/client';
+import { blacklistSql } from '../blacklist/store';
 import { mapJobRow } from './mapper';
 import type { JobRow } from './mapper';
 
@@ -22,7 +23,7 @@ interface WhereParts {
 /** 把筛选条件翻译成 WHERE 片段（命名参数防注入）。 */
 function buildWhere(query: JobQuery): WhereParts {
   // 归档岗位（过期清理 / 整理）默认不参与列表、筛选与匹配
-  const conditions: string[] = ["j.archived_at = ''"];
+  const conditions: string[] = ["j.archived_at = ''", blacklistSql()];
   const params: Record<string, unknown> = {};
 
   if (query.q) {

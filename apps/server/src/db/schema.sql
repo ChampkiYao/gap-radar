@@ -143,3 +143,33 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value      TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- 简历优化建议（每次生成留一份，可回看）
+CREATE TABLE IF NOT EXISTS resume_advices (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  resume_id    TEXT NOT NULL REFERENCES resume(id) ON DELETE CASCADE,
+  analysis_id  TEXT,
+  created_at   TEXT NOT NULL,
+  payload_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_resume_advices_resume ON resume_advices (resume_id, created_at DESC);
+
+-- 单岗面试宝典
+CREATE TABLE IF NOT EXISTS interview_guides (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id       INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  resume_id    TEXT NOT NULL REFERENCES resume(id) ON DELETE CASCADE,
+  created_at   TEXT NOT NULL,
+  payload_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_interview_guides_job ON interview_guides (job_id, resume_id, created_at DESC);
+
+-- 黑名单规则：按公司名或关键词排除岗位
+CREATE TABLE IF NOT EXISTS blacklist_rules (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  type       TEXT NOT NULL CHECK (type IN ('company', 'keyword')),
+  value      TEXT NOT NULL,
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  UNIQUE (type, value)
+);

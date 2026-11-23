@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { parseResumeFile } from '../services/resume/parse';
+import { generateResumeAdvice, latestAdvice } from '../services/resume/advice';
 import {
   activateResume,
   createResume,
@@ -65,4 +66,25 @@ resumesRouter.put('/resumes/:id', (req, res) => {
 /** POST /api/resumes/:id/activate */
 resumesRouter.post('/resumes/:id/activate', (req, res) => {
   res.json({ ok: true, data: activateResume(getDb(), req.params.id) });
+});
+
+/** GET /api/resumes/:id/advice —— 最近一份优化建议。 */
+resumesRouter.get('/resumes/:id/advice', (req, res) => {
+  const advice = latestAdvice(getDb(), req.params.id);
+  if (!advice) throw notFound('还没有生成过建议');
+  res.json({ ok: true, data: advice });
+});
+
+/** POST /api/resumes/:id/advice —— 生成优化建议（可带 analysisId 做针对性分析）。 */
+resumesRouter.post('/resumes/:id/advice', async (req, res) => {
+  const schema = z.object({ analysisId: z.string().nullable().optional() });
+  const parsed = schema.safeParse(req.body ?? {});
+  if (!parsed.success) throw badRequest('参数不合法', parsed.error.issues);
+
+  const advice = await generateResumeAdvice(
+    getDb(),
+    req.params.id,
+    parsed.data.analysisId ?? null,
+  );
+  res.status(201).json({ ok: true, data: advice });
 });

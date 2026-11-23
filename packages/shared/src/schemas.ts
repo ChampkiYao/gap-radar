@@ -178,6 +178,53 @@ export const resumeDraftSchema = z.object({
 
 export type ResumeDraft = z.infer<typeof resumeDraftSchema>;
 
+/**
+ * 简历优化建议（LLM 输出）。
+ *
+ * 只给建议不改简历：改不改、怎么改由用户决定。
+ */
+export const resumeAdviceSchema = z.object({
+  overall: z.object({
+    score: z.number().min(0).max(100),
+    summary: z.string().max(300),
+  }),
+  strengths: z.array(z.string()).max(8),
+  weaknesses: z.array(z.string()).max(8),
+  keywords: z.array(z.string()).max(20),
+  skillPlans: z
+    .array(z.object({ skill: z.string(), why: z.string(), how: z.string() }))
+    .max(8),
+  projectRewrites: z
+    .array(z.object({ project: z.string(), issue: z.string(), example: z.string() }))
+    .max(5),
+  structure: z.array(z.string()).max(8),
+  nextSteps: z.array(z.string()).max(6),
+});
+
+export type ResumeAdvicePayload = z.infer<typeof resumeAdviceSchema>;
+
+/** 单岗面试宝典（LLM 输出）。 */
+export const interviewGuideSchema = z.object({
+  jobSummary: z.string().max(400),
+  likelyQuestions: z
+    .array(
+      z.object({
+        question: z.string(),
+        why: z.string(),
+        outline: z.array(z.string()).max(6),
+        resumeHook: z.string().default(''),
+      }),
+    )
+    .max(12),
+  techQuestions: z
+    .array(z.object({ question: z.string(), answerPoints: z.array(z.string()).max(6) }))
+    .max(10),
+  questionsToAsk: z.array(z.string()).max(8),
+  redFlags: z.array(z.string()).max(6),
+});
+
+export type InterviewGuidePayload = z.infer<typeof interviewGuideSchema>;
+
 /** 缺口报告 payload（落库前校验）。 */
 export const gapReportPayloadSchema = z.object({
   summary: z.object({

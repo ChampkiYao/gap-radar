@@ -13,6 +13,7 @@ import { badRequest, notFound } from '../lib/errors';
 import { archiveJobs, archiveStale, stalePreview } from '../services/jobs/archive';
 import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
+import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
 import { buildTriage } from '../services/jobs/triage';
 
@@ -97,6 +98,30 @@ jobsRouter.post('/jobs/manual', (req, res) => {
   if (!parsed.success) throw badRequest('手动岗位字段不合法', parsed.error.issues);
 
   res.status(201).json({ ok: true, data: createManualJob(getDb(), parsed.data) });
+});
+
+/** GET /api/jobs/:id/interview?resumeId= —— 最近一份面试宝典。 */
+jobsRouter.get('/jobs/:id/interview', (req, res) => {
+  const resumeId = typeof req.query['resumeId'] === 'string' ? req.query['resumeId'] : '';
+  if (resumeId.length === 0) throw badRequest('需要 resumeId');
+
+  const id = Number(req.params.id);
+  const guide = latestInterviewGuide(getDb(), id, resumeId);
+  if (!guide) throw notFound('这个岗位还没生成过面试宝典');
+  res.json({ ok: true, data: guide });
+});
+
+/** POST /api/jobs/:id/interview —— 生成单岗面试宝典。 */
+jobsRouter.post('/jobs/:id/interview', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw badRequest('岗位 id 必须是正整数');
+
+  const schema = z.object({ resumeId: z.string().min(1) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('需要 { resumeId }', parsed.error.issues);
+
+  const guide = await generateInterviewGuide(getDb(), id, parsed.data.resumeId);
+  res.status(201).json({ ok: true, data: guide });
 });
 
 /** GET /api/jobs/:id —— 含 JD 全文，供详情抽屉使用。 */

@@ -6,9 +6,21 @@
  */
 import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { LlmSettingsPublic } from '@gap/shared';
-import { fetchLlmSettings, saveLlmSettings, testLlm } from '@/api/settings';
+import type { BlacklistRule, LlmSettingsPublic } from '@gap/shared';
+import {
+  fetchGreetingPrompt,
+  fetchLlmSettings,
+  saveGreetingPrompt,
+  saveLlmSettings,
+  testLlm,
+} from '@/api/settings';
 import type { LlmTestResult } from '@/api/settings';
+import {
+  addBlacklistRule,
+  deleteBlacklistRule,
+  fetchBlacklist,
+  toggleBlacklistRule,
+} from '@/api/blacklist';
 
 const form = ref({
   baseUrl: '',
@@ -23,9 +35,80 @@ const saving = ref(false);
 const testing = ref(false);
 const testResult = ref<LlmTestResult | null>(null);
 
+/** 招呼语偏好。 */
+const greeting = ref('');
+const savingGreeting = ref(false);
+
+/** 黑名单。 */
+const rules = ref<BlacklistRule[]>([]);
+const newRule = ref<{ type: 'company' | 'keyword'; value: string }>({ type: 'company', value: '' });
+
 onMounted(async () => {
   await load();
+  await Promise.all([loadGreeting(), loadRules()]);
 });
+
+async function loadGreeting(): Promise<void> {
+  try {
+    greeting.value = (await fetchGreetingPrompt()).prompt;
+  } catch {
+    greeting.value = '';
+  }
+}
+
+async function saveGreeting(): Promise<void> {
+  savingGreeting.value = true;
+  try {
+    const saved = await saveGreetingPrompt(greeting.value);
+    greeting.value = saved.prompt;
+    ElMessage.success('已保存，下一轮匹配生效');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    savingGreeting.value = false;
+  }
+}
+
+async function loadRules(): Promise<void> {
+  try {
+    rules.value = await fetchBlacklist();
+  } catch {
+    rules.value = [];
+  }
+}
+
+async function addRule(): Promise<void> {
+  if (newRule.value.value.trim().length === 0) {
+    ElMessage.warning('填规则内容');
+    return;
+  }
+  try {
+    await addBlacklistRule(newRule.value.type, newRule.value.value.trim());
+    newRule.value.value = '';
+    await loadRules();
+    ElMessage.success('已加入黑名单，岗位列表会立即生效');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '添加失败');
+  }
+}
+
+async function toggleRule(id: number): Promise<void> {
+  try {
+    await toggleBlacklistRule(id);
+    await loadRules();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '操作失败');
+  }
+}
+
+async function removeRule(id: number): Promise<void> {
+  try {
+    await deleteBlacklistRule(id);
+    await loadRules();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -148,6 +231,66 @@ async function runTest(): Promise<void> {
         </el-card>
       </el-col>
     </el-row>
+
+    <el-row :gutter="16" class="second-row">
+      <el-col :span="14">
+        <el-card shadow="never">
+          <template #header>
+            <div class="card-head">
+              <span>招呼语偏好</span>
+              <span class="muted small">追加到匹配 prompt，影响生成的招呼语风格</span>
+            </div>
+          </template>
+
+          <el-input
+            v-model="greeting"
+            type="textarea"
+            :rows="4"
+            placeholder="例如：语气简洁、突出 Vue3 与数据可视化经验，不要用「贵司」"
+          />
+          <div class="row-actions">
+            <el-button type="primary" :loading="savingGreeting" @click="saveGreeting">保存</el-button>
+            <span class="muted small">留空 = 使用默认风格</span>
+          </div>
+        </el-card>
+      </el-col>
+
+      <el-col :span="10">
+        <el-card shadow="never">
+          <template #header>
+            <div class="card-head">
+              <span>黑名单</span>
+              <span class="muted small">公司名或关键词包含即排除</span>
+            </div>
+          </template>
+
+          <div class="rule-add">
+            <el-select v-model="newRule.type" class="w-110">
+              <el-option label="公司名" value="company" />
+              <el-option label="关键词" value="keyword" />
+            </el-select>
+            <el-input
+              v-model="newRule.value"
+              placeholder="例如：外包 / 996"
+              class="flex-1"
+              @keyup.enter="addRule"
+            />
+            <el-button type="primary" @click="addRule">添加</el-button>
+          </div>
+
+          <div v-if="rules.length === 0" class="muted small empty">还没有规则</div>
+
+          <div v-for="rule in rules" :key="rule.id" class="rule-row">
+            <el-tag size="small" :type="rule.type === 'company' ? 'info' : 'warning'" effect="plain">
+              {{ rule.type === 'company' ? '公司' : '关键词' }}
+            </el-tag>
+            <span class="rule-value" :class="{ disabled: !rule.enabled }">{{ rule.value }}</span>
+            <el-switch :model-value="rule.enabled" size="small" @change="toggleRule(rule.id)" />
+            <el-button text type="danger" size="small" @click="removeRule(rule.id)">删除</el-button>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
   </section>
 </template>
 
@@ -155,5 +298,59 @@ async function runTest(): Promise<void> {
 .muted {
   color: var(--el-text-color-secondary);
   font-size: 13px;
+}
+
+.second-row {
+  margin-top: 16px;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.rule-add {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.w-110 {
+  width: 110px;
+}
+
+.flex-1 {
+  flex: 1;
+}
+
+.empty {
+  padding: 8px 0;
+}
+
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+
+.rule-value {
+  flex: 1;
+  font-size: 13px;
+}
+
+.rule-value.disabled {
+  color: var(--el-text-color-disabled);
+  text-decoration: line-through;
 }
 </style>

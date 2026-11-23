@@ -7,7 +7,7 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { Resume, ResumeDraft } from '@gap/shared';
+import type { AnalysisDetail, Resume, ResumeAdvice, ResumeDraft } from '@gap/shared';
 import {
   activateResume,
   createResume,
@@ -15,6 +15,8 @@ import {
   parseResumeFile,
   updateResume,
 } from '@/api/resumes';
+import { fetchAnalyses } from '@/api/analyses';
+import { fetchResumeAdvice, generateResumeAdvice } from '@/api/resume-advice';
 
 interface EditableProject {
   name: string;
@@ -39,6 +41,12 @@ const loading = ref(false);
 const saving = ref(false);
 const uploading = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+
+/** AI 优化建议。 */
+const adviceVisible = ref(false);
+const adviceLoading = ref(false);
+const advice = ref<ResumeAdvice | null>(null);
+const analyses = ref<AnalysisDetail[]>([]);
 
 const form = reactive<ResumeForm>(blankForm());
 
@@ -201,6 +209,44 @@ async function activate(): Promise<void> {
 }
 
 onMounted(load);
+
+/** 打开建议弹窗：先读上次结果，没有就等用户点生成。 */
+async function openAdvice(): Promise<void> {
+  if (!editingId.value) {
+    ElMessage.warning('先保存简历，再生成建议');
+    return;
+  }
+
+  adviceVisible.value = true;
+  adviceLoading.value = true;
+  try {
+    analyses.value = (await fetchAnalyses()).filter((item) => item.status === 'done');
+
+    try {
+      advice.value = await fetchResumeAdvice(editingId.value);
+    } catch {
+      advice.value = null;
+    }
+  } finally {
+    adviceLoading.value = false;
+  }
+}
+
+/** 生成（或重新生成）建议；带上最近一个已完成批次做针对性分析。 */
+async function runAdvice(): Promise<void> {
+  if (!editingId.value) return;
+
+  adviceLoading.value = true;
+  try {
+    const analysisId = analyses.value[0]?.id ?? null;
+    advice.value = await generateResumeAdvice(editingId.value, analysisId);
+    ElMessage.success('建议已生成');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    adviceLoading.value = false;
+  }
+}
 </script>
 
 <template>
@@ -209,6 +255,7 @@ onMounted(load);
       <h1 class="page-title">简历</h1>
       <el-tag v-if="activeId" type="success" effect="plain">已有一份启用中</el-tag>
       <div class="head-actions">
+        <el-button :loading="adviceLoading" @click="openAdvice">AI 优化建议</el-button>
         <el-button :loading="uploading" @click="fileInput?.click()">上传简历文件</el-button>
         <input
           ref="fileInput"
@@ -323,6 +370,95 @@ onMounted(load);
         </el-card>
       </el-col>
     </el-row>
+    <el-dialog v-model="adviceVisible" title="简历优化建议" width="760px">
+      <div v-if="adviceLoading" class="advice-loading">正在分析（约 5-15 秒）…</div>
+
+      <template v-else-if="advice">
+        <div class="advice-head">
+          <el-progress type="circle" :percentage="advice.overall.score" :width="72" />
+          <div class="advice-head-text">
+            <div class="advice-summary">{{ advice.overall.summary }}</div>
+            <div class="muted small">
+              生成于 {{ new Date(advice.createdAt).toLocaleString('zh-CN', { hour12: false }) }}
+            </div>
+          </div>
+        </div>
+
+        <div class="advice-section">
+          <div class="section-label">建议补进简历的关键词</div>
+          <el-tag v-for="word in advice.keywords" :key="word" class="chip" effect="plain">
+            {{ word }}
+          </el-tag>
+        </div>
+
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <div class="advice-section">
+              <div class="section-label">值得保留的强项</div>
+              <ul class="advice-list">
+                <li v-for="item in advice.strengths" :key="item">{{ item }}</li>
+              </ul>
+            </div>
+          </el-col>
+          <el-col :span="12">
+            <div class="advice-section">
+              <div class="section-label">最影响投递的短板</div>
+              <ul class="advice-list warn">
+                <li v-for="item in advice.weaknesses" :key="item">{{ item }}</li>
+              </ul>
+            </div>
+          </el-col>
+        </el-row>
+
+        <div class="advice-section">
+          <div class="section-label">技能补充计划</div>
+          <div v-for="plan in advice.skillPlans" :key="plan.skill" class="plan-row">
+            <el-tag type="warning" effect="plain">{{ plan.skill }}</el-tag>
+            <span class="small"><b>为什么</b> {{ plan.why }}</span>
+            <span class="small muted"><b>怎么补</b> {{ plan.how }}</span>
+          </div>
+        </div>
+
+        <div class="advice-section">
+          <div class="section-label">项目描述改写</div>
+          <div v-for="item in advice.projectRewrites" :key="item.project" class="rewrite-row">
+            <div class="rewrite-title">{{ item.project }}</div>
+            <div class="small muted">问题：{{ item.issue }}</div>
+            <div class="rewrite-example">{{ item.example }}</div>
+          </div>
+        </div>
+
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <div class="advice-section">
+              <div class="section-label">结构建议</div>
+              <ul class="advice-list">
+                <li v-for="item in advice.structure" :key="item">{{ item }}</li>
+              </ul>
+            </div>
+          </el-col>
+          <el-col :span="12">
+            <div class="advice-section">
+              <div class="section-label">未来 1-2 周</div>
+              <ul class="advice-list">
+                <li v-for="item in advice.nextSteps" :key="item">{{ item }}</li>
+              </ul>
+            </div>
+          </el-col>
+        </el-row>
+      </template>
+
+      <el-empty v-else description="还没有建议" :image-size="80">
+        <el-button type="primary" :loading="adviceLoading" @click="runAdvice">生成建议</el-button>
+      </el-empty>
+
+      <template #footer>
+        <el-button @click="adviceVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="adviceLoading" @click="runAdvice">
+          {{ advice ? '重新生成' : '生成建议' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -415,5 +551,81 @@ onMounted(load);
   gap: 8px;
   margin-bottom: 8px;
   align-items: center;
+}
+
+.advice-loading {
+  padding: 30px 0;
+  text-align: center;
+  color: var(--el-text-color-secondary);
+}
+
+.advice-head {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.advice-head-text {
+  flex: 1;
+}
+
+.advice-summary {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.6;
+  margin-bottom: 4px;
+}
+
+.advice-section {
+  margin-bottom: 14px;
+}
+
+.section-label {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 6px;
+}
+
+.chip {
+  margin: 0 4px 4px 0;
+}
+
+.advice-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.advice-list.warn li {
+  color: var(--el-color-danger);
+}
+
+.plan-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+
+.rewrite-row {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+
+.rewrite-title {
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+.rewrite-example {
+  margin-top: 4px;
+  padding: 8px 10px;
+  background: var(--el-color-primary-light-9);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.7;
 }
 </style>

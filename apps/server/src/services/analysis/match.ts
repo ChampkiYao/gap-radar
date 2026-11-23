@@ -14,6 +14,7 @@ import { costOf, totalTokens } from '../llm/cost';
 import { buildRepairMessage, parseLlmMatch } from '../llm/parse';
 import { buildMatchMessages, computeScore } from '../llm/prompt';
 import type { LlmSettings } from '../settings/store';
+import { getGreetingPrompt } from '../settings/store';
 
 /** 一次单岗匹配的结果。 */
 export interface MatchOutcome {
@@ -47,10 +48,14 @@ export async function matchJob(options: {
 }): Promise<MatchOutcome> {
   const { db, settings, resume, job } = options;
 
+  // 自定义招呼语风格参与缓存 key：改了偏好，旧结果自动失效
+  const greetingPrompt = getGreetingPrompt(db);
+
   const key = buildCacheKey([
     settings.model,
     PROMPT_VERSION,
     resumeFingerprint(resume),
+    greetingPrompt,
     job.jdText,
   ]);
 
@@ -65,7 +70,7 @@ export async function matchJob(options: {
     };
   }
 
-  const messages = buildMatchMessages(resume, job);
+  const messages = buildMatchMessages(resume, job, greetingPrompt);
   const first = await chatJson(settings, messages);
 
   let parsed: LlmMatch;

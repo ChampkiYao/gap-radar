@@ -17,13 +17,14 @@ export interface NavItem {
 
 /** 菜单顺序即用户使用顺序：先有岗位，再写简历，再匹配，最后看报告。 */
 export const NAV_ITEMS: readonly NavItem[] = [
-  { path: '/jobs', title: '岗位库', hint: '列表 + 薪资/经验/关键词筛选 + JD 详情抽屉 + JSON 导入' },
-  { path: '/resume', title: '简历', hint: 'Markdown 编辑 + 技能/项目结构化' },
+  { path: '/overview', title: '概览', hint: '岗位、匹配、缺口与采集状态一屏看' },
+  { path: '/jobs', title: '岗位库', hint: '列表 + 薪资/经验/关键词筛选 + JD 详情抽屉 + 粘贴 JD' },
+  { path: '/resume', title: '简历', hint: '文件解析 + Markdown 编辑 + 技能/项目结构化' },
   { path: '/analysis', title: '匹配工作台', hint: '单岗/批量匹配、进度、花费统计' },
   { path: '/gap', title: '缺口报告', hint: 'Top5 缺口 + 出现率 + 优先级 + 导出 Markdown' },
   { path: '/triage', title: '整理', hint: '过期清理 + 低性价比/不匹配归档（可转岗单独保留）' },
-  { path: '/crawl', title: '采集', hint: 'Playwright 采集、限速、暂停/续爬（P1）' },
-  { path: '/settings', title: '设置', hint: 'LLM 配置、计价参数、缓存清理' },
+  { path: '/crawl', title: '采集', hint: 'Playwright 采集、限速、暂停/续爬' },
+  { path: '/settings', title: '设置', hint: 'LLM 配置、招呼语偏好、黑名单' },
 ];
 
 /**
@@ -31,6 +32,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
  * 加页面时只加一行映射，不改路由表结构。
  */
 const VIEW_COMPONENTS: Record<string, RouteRecordRaw['component']> = {
+  '/overview': () => import('@/views/OverviewView.vue'),
   '/jobs': () => import('@/views/JobsView.vue'),
   '/resume': () => import('@/views/ResumeView.vue'),
   '/analysis': () => import('@/views/AnalysisView.vue'),
@@ -41,7 +43,7 @@ const VIEW_COMPONENTS: Record<string, RouteRecordRaw['component']> = {
 };
 
 const routes: RouteRecordRaw[] = [
-  { path: '/', redirect: '/jobs' },
+  { path: '/', redirect: '/overview' },
   ...NAV_ITEMS.map<RouteRecordRaw>((item) => ({
     path: item.path,
     name: item.path.slice(1),

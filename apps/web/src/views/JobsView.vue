@@ -6,8 +6,10 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { JobListItem, ManualDraft } from '@gap/shared';
+import type { InterviewGuide, JobListItem, ManualDraft, Resume } from '@gap/shared';
 import { createManualJob, importJobs, parseManualJd } from '@/api/jobs';
+import { fetchResumes } from '@/api/resumes';
+import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { useJobsStore } from '@/stores/jobs';
 
 const store = useJobsStore();
@@ -31,6 +33,12 @@ const manualForm = reactive({
   jdText: '',
   url: '',
 });
+
+/** 面试宝典弹窗。 */
+const interviewVisible = ref(false);
+const interviewLoading = ref(false);
+const interview = ref<InterviewGuide | null>(null);
+const interviewResumeId = ref('');
 
 const salaryHint = computed(() => {
   const range = store.filters?.salaryRange;
@@ -161,7 +169,48 @@ function onPasteAutoParse(): void {
   }, 100);
 }
 
-/** 保存手动岗位。 */
+/** 打开面试宝典：用当前启用简历；没有就提示先去简历页。 */
+async function openInterview(): Promise<void> {
+  if (!store.detail) return;
+
+  interviewVisible.value = true;
+  interviewLoading.value = true;
+  interview.value = null;
+
+  try {
+    const resumes: Resume[] = await fetchResumes();
+    const active = resumes.find((item) => item.isActive) ?? resumes[0];
+    if (!active) {
+      ElMessage.warning('先去「简历」页填一份，再生成面试宝典');
+      interviewVisible.value = false;
+      return;
+    }
+    interviewResumeId.value = active.id;
+
+    try {
+      interview.value = await fetchInterviewGuide(store.detail.id, active.id);
+    } catch {
+      interview.value = null;
+    }
+  } finally {
+    interviewLoading.value = false;
+  }
+}
+
+/** 生成（或重新生成）面试宝典。 */
+async function runInterview(): Promise<void> {
+  if (!store.detail || !interviewResumeId.value) return;
+
+  interviewLoading.value = true;
+  try {
+    interview.value = await generateInterviewGuide(store.detail.id, interviewResumeId.value);
+    ElMessage.success('面试宝典已生成');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    interviewLoading.value = false;
+  }
+}
 async function saveManual(): Promise<void> {
   if (manualForm.title.trim().length === 0 || manualForm.company.trim().length === 0) {
     ElMessage.warning('岗位名和公司名是必填的');
@@ -453,6 +502,73 @@ async function saveManual(): Promise<void> {
       </template>
     </el-dialog>
 
+    <el-dialog v-model="interviewVisible" title="面试宝典与押题" width="760px">
+      <div v-if="interviewLoading" class="interview-loading">正在准备题目（约 5-15 秒）…</div>
+
+      <template v-else-if="interview">
+        <el-alert
+          :title="interview.jobSummary"
+          type="info"
+          :closable="false"
+          show-icon
+          class="interview-summary"
+        />
+
+        <div class="advice-section">
+          <div class="section-label">押题（按这个岗位的 JD 与你的简历生成）</div>
+          <div v-for="(item, index) in interview.likelyQuestions" :key="item.question" class="qa">
+            <div class="qa-question">{{ index + 1 }}. {{ item.question }}</div>
+            <div class="small muted">为什么问：{{ item.why }}</div>
+            <ul class="qa-outline">
+              <li v-for="point in item.outline" :key="point">{{ point }}</li>
+            </ul>
+            <div v-if="item.resumeHook" class="qa-hook">可引用：{{ item.resumeHook }}</div>
+          </div>
+        </div>
+
+        <div class="advice-section">
+          <div class="section-label">技术深挖</div>
+          <div v-for="item in interview.techQuestions" :key="item.question" class="qa">
+            <div class="qa-question">{{ item.question }}</div>
+            <ul class="qa-outline">
+              <li v-for="point in item.answerPoints" :key="point">{{ point }}</li>
+            </ul>
+          </div>
+        </div>
+
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <div class="advice-section">
+              <div class="section-label">可以反问的</div>
+              <ul class="qa-outline">
+                <li v-for="item in interview.questionsToAsk" :key="item">{{ item }}</li>
+              </ul>
+            </div>
+          </el-col>
+          <el-col :span="12">
+            <div class="advice-section">
+              <div class="section-label">红旗提醒</div>
+              <ul class="qa-outline warn">
+                <li v-for="item in interview.redFlags" :key="item">{{ item }}</li>
+              </ul>
+              <div v-if="interview.redFlags.length === 0" class="muted small">没发现明显风险</div>
+            </div>
+          </el-col>
+        </el-row>
+      </template>
+
+      <el-empty v-else description="还没有这份面试宝典" :image-size="80">
+        <el-button type="primary" :loading="interviewLoading" @click="runInterview">生成</el-button>
+      </el-empty>
+
+      <template #footer>
+        <el-button @click="interviewVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="interviewLoading" @click="runInterview">
+          {{ interview ? '重新生成' : '生成' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
     <el-drawer v-model="store.detailVisible" title="岗位详情" size="640px">
       <div v-loading="store.detailLoading" class="drawer-body">
         <template v-if="store.detail">
@@ -486,7 +602,14 @@ async function saveManual(): Promise<void> {
           </div>
 
           <div class="drawer-footer">
-            <a :href="store.detail.url" target="_blank" rel="noreferrer">在 BOSS 打开</a>
+            <div class="footer-left">
+              <el-button type="primary" :loading="interviewLoading" @click="openInterview">
+                面试宝典
+              </el-button>
+              <a v-if="store.detail.url" :href="store.detail.url" target="_blank" rel="noreferrer">
+                在 BOSS 打开
+              </a>
+            </div>
             <span class="muted small">抓取于 {{ formatDate(store.detail.fetchedAt) }}</span>
           </div>
         </template>
@@ -651,5 +774,58 @@ async function saveManual(): Promise<void> {
   align-items: center;
   border-top: 1px solid var(--el-border-color-lighter);
   padding-top: 10px;
+}
+
+.footer-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.interview-loading {
+  padding: 30px 0;
+  text-align: center;
+  color: var(--el-text-color-secondary);
+}
+
+.interview-summary {
+  margin-bottom: 14px;
+}
+
+.advice-section {
+  margin-bottom: 14px;
+}
+
+.section-label {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 6px;
+}
+
+.qa {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+
+.qa-question {
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.qa-outline {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.qa-outline.warn li {
+  color: var(--el-color-danger);
+}
+
+.qa-hook {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-color-primary);
 }
 </style>

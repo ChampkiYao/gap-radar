@@ -38,3 +38,15 @@ export function saveLlmSettings(patch: {
 export function testLlm(): Promise<LlmTestResult> {
   return post<LlmTestResult>('/settings/llm/test', {});
 }
+
+/** 自定义招呼语提示词。 */
+export function fetchGreetingPrompt(): Promise<{ prompt: string }> {
+  return get<{ prompt: string }>('/settings/greeting');
+}
+
+export function saveGreetingPrompt(prompt: string): Promise<{ prompt: string }> {
+  return request<{ prompt: string }>('/settings/greeting', {
+    method: 'PUT',
+    body: JSON.stringify({ prompt }),
+  });
+}

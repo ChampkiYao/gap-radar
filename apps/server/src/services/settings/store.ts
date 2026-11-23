@@ -10,8 +10,9 @@ import type { LlmSettingsPublic } from '@gap/shared';
 import { env } from '../../env';
 import { z } from 'zod';
 
-/** 设置项 key（目前只有一个）。 */
+/** 设置项 key。 */
 const LLM_SETTINGS_KEY = 'llm';
+const GREETING_SETTINGS_KEY = 'greeting';
 
 /** 库里存的结构（允许部分字段，缺的用 env 补）。 */
 const storedSchema = z.object({
@@ -108,4 +109,33 @@ export function toPublicLlmSettings(db: Db, settings: LlmSettings): PublicLlmSet
     apiKeySet: settings.apiKey.trim().length > 0,
     apiKeySource: hasStoredKey ? 'db' : hasEnvKey ? 'env' : 'none',
   };
+}
+
+/** 自定义招呼语提示词（追加到系统提示后面）。 */
+export function getGreetingPrompt(db: Db): string {
+  const row = db
+    .prepare('select value from app_settings where key = ?')
+    .get(GREETING_SETTINGS_KEY) as { value: string } | undefined;
+  if (!row) return '';
+
+  try {
+    const parsed: unknown = JSON.parse(row.value);
+    if (typeof parsed === 'object' && parsed !== null && 'prompt' in parsed) {
+      const prompt = (parsed as { prompt: unknown }).prompt;
+      return typeof prompt === 'string' ? prompt.trim() : '';
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+/** 保存招呼语提示词（空串表示恢复默认风格）。 */
+export function saveGreetingPrompt(db: Db, prompt: string): string {
+  const value = prompt.trim().slice(0, 1000);
+  db.prepare(
+    `insert into app_settings (key, value, updated_at) values (?, ?, ?)
+     on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
+  ).run(GREETING_SETTINGS_KEY, JSON.stringify({ prompt: value }), new Date().toISOString());
+  return value;
 }

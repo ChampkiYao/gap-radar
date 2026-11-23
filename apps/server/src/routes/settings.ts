@@ -11,7 +11,9 @@ import { getDb } from '../db/client';
 import { badRequest } from '../lib/errors';
 import { chatJson } from '../services/llm/client';
 import {
+  getGreetingPrompt,
   getLlmSettings,
+  saveGreetingPrompt,
   saveLlmSettings,
   toPublicLlmSettings,
 } from '../services/settings/store';
@@ -63,4 +65,18 @@ settingsRouter.post('/settings/llm/test', async (_req, res) => {
       tokens: result.usage.promptTokens + result.usage.completionTokens,
     },
   });
+});
+
+/** GET /api/settings/greeting —— 自定义招呼语提示词。 */
+settingsRouter.get('/settings/greeting', (_req, res) => {
+  res.json({ ok: true, data: { prompt: getGreetingPrompt(getDb()) } });
+});
+
+/** PUT /api/settings/greeting —— 保存提示词（空串恢复默认）。 */
+settingsRouter.put('/settings/greeting', (req, res) => {
+  const schema = z.object({ prompt: z.string().max(1000) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('prompt 必须是 1000 字以内的字符串', parsed.error.issues);
+
+  res.json({ ok: true, data: { prompt: saveGreetingPrompt(getDb(), parsed.data.prompt) } });
 });

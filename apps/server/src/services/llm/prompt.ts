@@ -85,10 +85,19 @@ function renderJob(job: Job): string {
   ].join('\n');
 }
 
-/** 组装一次匹配的完整消息。 */
-export function buildMatchMessages(resume: Resume, job: Job): ChatMessage[] {
+/** 组装一次匹配的完整消息；`extraInstruction` 是用户在设置页写的招呼语偏好。 */
+export function buildMatchMessages(
+  resume: Resume,
+  job: Job,
+  extraInstruction = '',
+): ChatMessage[] {
+  const extra = extraInstruction.trim();
+
   return [
-    { role: 'system', content: buildSystemPrompt() },
+    {
+      role: 'system',
+      content: buildSystemPrompt() + (extra ? `\n\n招呼语的额外要求（候选人偏好，优先遵守）：\n${extra}` : ''),
+    },
     {
       role: 'user',
       content: `请评估以下候选人与岗位的匹配度。\n\n===== 简历 =====\n${renderResume(resume)}\n\n===== 岗位 =====\n${renderJob(job)}`,

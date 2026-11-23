@@ -6,6 +6,8 @@
  * - 所有 `*_json` 列在类型上已经是解析后的结构化类型，不做二次 `JSON.parse` 猜测。
  */
 
+import type { InterviewGuidePayload, ResumeAdvicePayload } from './schemas';
+
 /** 招聘来源；`manual` 表示手动粘贴的非 BOSS 岗位。 */
 export type JobSource = 'boss' | 'manual';
 
@@ -292,6 +294,39 @@ export interface StalePreview {
   days: number;
   count: number;
   samples: Array<{ id: number; title: string; company: string; fetchedAt: string }>;
+}
+
+/** 一份已生成的简历优化建议。 */
+export interface ResumeAdvice extends ResumeAdvicePayload {
+  id: number;
+  resumeId: string;
+  analysisId: string | null;
+  createdAt: string;
+}
+
+/** 一份已生成的单岗面试宝典。 */
+export interface InterviewGuide extends InterviewGuidePayload {
+  id: number;
+  jobId: number;
+  resumeId: string;
+  createdAt: string;
+}
+
+/** 黑名单规则。 */
+export interface BlacklistRule {
+  id: number;
+  type: 'company' | 'keyword';
+  value: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+/** 概览统计。 */
+export interface OverviewData {
+  jobs: { total: number; manual: number; archived: number };
+  matching: { analyses: number; matchedJobs: number; avgScore: number | null; costUsd: number };
+  gaps: Array<{ skill: string; rate: number; priority: number; tier: string }>;
+  crawl: { tasks: number; running: number; lastStatus: string | null };
 }
 
 /** 匹配结果 + 岗位摘要（前端结果表一次拿全，免得再查 N 次）。 */
