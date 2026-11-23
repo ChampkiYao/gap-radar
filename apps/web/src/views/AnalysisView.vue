@@ -6,6 +6,7 @@
  * 轮询在本地单机场景更省事，也不会因为断网留下半开连接。
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import type { AnalysisDetail, MatchListItem, Resume } from '@gap/shared';
 import {
@@ -30,6 +31,8 @@ const selectedMatch = ref<MatchListItem | null>(null);
 const dialogVisible = ref(false);
 
 let timer: number | null = null;
+
+const router = useRouter();
 
 const running = computed(
   () => current.value?.status === 'running' || current.value?.status === 'pending',
@@ -168,6 +171,12 @@ function openMatch(match: MatchListItem): void {
   dialogVisible.value = true;
 }
 
+/** 跳到缺口报告页，并带上当前批次 id。 */
+function goGap(): void {
+  if (!current.value) return;
+  void router.push({ path: '/gap', query: { analysisId: current.value.id } });
+}
+
 function formatEta(seconds: number | null): string {
   if (seconds === null) return '—';
   if (seconds < 60) return `${seconds} 秒`;
@@ -265,6 +274,9 @@ function statusText(status: AnalysisDetail['status']): string {
         <span class="muted small">
           批次 {{ current.id }} · {{ current.model }} · prompt {{ current.promptVersion }}
         </span>
+        <el-button v-if="current.status === 'done' && current.doneCount > 0" text type="primary" @click="goGap">
+          查看缺口报告
+        </el-button>
         <el-button v-if="running" text type="danger" @click="cancel">取消</el-button>
       </div>
 

@@ -1,0 +1,429 @@
+<script setup lang="ts">
+/**
+ * 缺口报告页：选批次 → 生成 → 看排名与建议 → 导出 Markdown。
+ *
+ * 报告是快照：同批次可重复生成，界面上始终展示最近一次。
+ */
+import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import type { AnalysisDetail, GapReport, SkillGap } from '@gap/shared';
+import { fetchAnalyses } from '@/api/analyses';
+import { downloadGapMarkdown, fetchGap, generateGap } from '@/api/gap';
+
+const route = useRoute();
+
+const analyses = ref<AnalysisDetail[]>([]);
+const selectedId = ref('');
+const report = ref<GapReport | null>(null);
+const loading = ref(false);
+const generating = ref(false);
+
+const selectedAnalysis = computed(() =>
+  analyses.value.find((item) => item.id === selectedId.value) ?? null,
+);
+
+onMounted(async () => {
+  await loadAnalyses();
+});
+
+async function loadAnalyses(): Promise<void> {
+  try {
+    analyses.value = await fetchAnalyses();
+    const fromQuery = typeof route.query['analysisId'] === 'string' ? route.query['analysisId'] : '';
+    const preferred =
+      analyses.value.find((item) => item.id === fromQuery) ??
+      analyses.value.find((item) => item.status === 'done') ??
+      analyses.value[0];
+
+    if (preferred) {
+      selectedId.value = preferred.id;
+      await loadReport(preferred.id);
+    }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载批次失败');
+  }
+}
+
+async function loadReport(analysisId: string): Promise<void> {
+  loading.value = true;
+  report.value = null;
+  try {
+    report.value = await fetchGap(analysisId);
+  } catch {
+    // 还没生成过：保持空状态，等用户点按钮
+    report.value = null;
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function onSelect(value: string): Promise<void> {
+  selectedId.value = value;
+  await loadReport(value);
+}
+
+async function generate(): Promise<void> {
+  if (!selectedId.value) {
+    ElMessage.warning('先选一个匹配批次');
+    return;
+  }
+
+  generating.value = true;
+  try {
+    report.value = await generateGap(selectedId.value);
+    ElMessage.success(`报告已生成：${report.value.gaps.length} 个缺口`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    generating.value = false;
+  }
+}
+
+async function exportMarkdown(): Promise<void> {
+  if (!report.value) return;
+
+  try {
+    const text = await downloadGapMarkdown(report.value.id);
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `gap-report-${report.value.id}.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    ElMessage.success('已导出 Markdown');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '导出失败');
+  }
+}
+
+function tierType(tier: SkillGap['tier']): 'danger' | 'warning' | 'info' {
+  if (tier === 'P0') return 'danger';
+  if (tier === 'P1') return 'warning';
+  return 'info';
+}
+
+function costText(cost: SkillGap['learnCost']): string {
+  return cost === 1 ? '低 · 一周内' : cost === 2 ? '中 · 一个月' : '高 · 几个月';
+}
+
+function percent(rate: number): string {
+  return `${(rate * 100).toFixed(1)}%`;
+}
+</script>
+
+<template>
+  <section class="page">
+    <header class="page-head">
+      <h1 class="page-title">缺口报告</h1>
+      <el-tag v-if="report" type="success" effect="plain">
+        {{ report.gaps.length }} 个缺口 · 算法 {{ report.algoVersion }}
+      </el-tag>
+      <div class="head-actions">
+        <el-select
+          :model-value="selectedId"
+          placeholder="选择匹配批次"
+          class="w-320"
+          @update:model-value="(value: string) => onSelect(value)"
+        >
+          <el-option
+            v-for="item in analyses"
+            :key="item.id"
+            :label="`${new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false })} · ${item.jobCount} 岗 · ${item.status}`"
+            :value="item.id"
+          />
+        </el-select>
+        <el-button type="primary" :loading="generating" :disabled="!selectedId" @click="generate">
+          {{ report ? '重新生成' : '生成报告' }}
+        </el-button>
+        <el-button v-if="report" @click="exportMarkdown">导出 Markdown</el-button>
+      </div>
+    </header>
+
+    <el-skeleton v-if="loading" :rows="4" animated />
+
+    <template v-else-if="report">
+      <el-card shadow="never" class="summary-card">
+        <div class="summary-head">
+          <div>
+            <div class="summary-label">一句话结论</div>
+            <div class="headline">{{ report.summary.headline }}</div>
+          </div>
+          <div class="summary-stats">
+            <div class="stat">
+              <span class="stat-value mono-num">{{ report.summary.matchedCount }}</span>
+              <span class="stat-label">样本岗位</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value mono-num">{{ report.summary.avgScore }}</span>
+              <span class="stat-label">平均匹配分</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value mono-num">${{ report.summary.costUsd.toFixed(4) }}</span>
+              <span class="stat-label">匹配花费</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value mono-num">{{ report.gaps.length }}</span>
+              <span class="stat-label">缺口技能</span>
+            </div>
+          </div>
+        </div>
+      </el-card>
+
+      <el-row :gutter="16">
+        <el-col :span="16">
+          <el-card shadow="never">
+            <template #header>
+              <div class="card-header">
+                <span>缺口排名（按优先级）</span>
+                <span class="muted small">优先级 = 覆盖面 50% + 薪资溢价 30% + 省力程度 20%</span>
+              </div>
+            </template>
+
+            <el-table :data="report.gaps.slice(0, 20)" stripe>
+              <el-table-column type="index" label="#" width="50" />
+              <el-table-column label="技能" min-width="140">
+                <template #default="{ row }: { row: SkillGap }">
+                  <span class="skill-name">{{ row.skill }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="出现率" width="150">
+                <template #default="{ row }: { row: SkillGap }">
+                  <div class="rate-cell">
+                    <el-progress
+                      :percentage="Math.round(row.rate * 100)"
+                      :stroke-width="6"
+                      :show-text="false"
+                      class="rate-bar"
+                    />
+                    <span class="mono-num small">{{ percent(row.rate) }}</span>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="覆盖" width="80" align="center">
+                <template #default="{ row }: { row: SkillGap }">
+                  <span class="mono-num">{{ row.count }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="均薪上限" width="100" align="right">
+                <template #default="{ row }: { row: SkillGap }">
+                  <span class="mono-num">{{ row.avgSalaryMax === null ? '—' : `${row.avgSalaryMax}K` }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="学习成本" width="110">
+                <template #default="{ row }: { row: SkillGap }">
+                  <span class="small">{{ costText(row.learnCost) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="优先级" width="130" align="center">
+                <template #default="{ row }: { row: SkillGap }">
+                  <el-tag :type="tierType(row.tier)" effect="dark" size="small" class="tier-tag">
+                    {{ row.tier }}
+                  </el-tag>
+                  <span class="mono-num priority">{{ row.priority }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <el-collapse class="explain">
+              <el-collapse-item title="这些数字怎么算的？" name="formula">
+                <ul class="formula">
+                  <li><b>出现率</b> = 缺这个技能的岗位数 ÷ 成功匹配岗位数。</li>
+                  <li><b>薪资溢价</b> = 缺这个技能的岗位平均薪资上限 ÷ 全体平均薪资上限。</li>
+                  <li><b>学习成本</b>：1=一周内、2=一个月、3=几个月；来自内置 80 条成本表，表外技能问一次 LLM 并缓存。</li>
+                  <li>
+                    <b>优先级</b> = 100 × (0.5 × 出现率/50% + 0.3 × 溢价超过部分/50% + 0.2 × 省力得分)
+                    × 置信度；置信度 = 覆盖数/5（封顶 1），样本少的技能会被降权。
+                  </li>
+                  <li>档位：<b>≥55 P0</b>（现在补）、<b>40-55 P1</b>（下月）、<b>&lt;40 P2</b>（了解即可）。</li>
+                  <li>技能名已归一化：React Hooks / React Router 都会算进 React；整句描述不计入缺口。</li>
+                </ul>
+              </el-collapse-item>
+            </el-collapse>
+          </el-card>
+        </el-col>
+
+        <el-col :span="8">
+          <el-card shadow="never" class="suggest-card">
+            <template #header>补什么最值（Top 3）</template>
+
+            <div v-for="(suggestion, index) in report.suggestions" :key="suggestion.skill" class="suggestion">
+              <div class="suggestion-title">
+                <span class="rank">{{ index + 1 }}</span>
+                <span>{{ suggestion.skill }}</span>
+              </div>
+              <p class="suggestion-line"><b>为什么</b>{{ suggestion.why }}</p>
+              <p class="suggestion-line"><b>怎么做</b>{{ suggestion.how }}</p>
+              <p class="suggestion-line muted"><b>预期</b>{{ suggestion.expectedGain }}</p>
+            </div>
+
+            <el-empty v-if="report.suggestions.length === 0" description="样本里没有明显缺口" :image-size="70" />
+          </el-card>
+        </el-col>
+      </el-row>
+    </template>
+
+    <el-card v-else shadow="never">
+      <el-empty description="这个批次还没生成报告">
+        <el-button type="primary" :loading="generating" :disabled="!selectedId" @click="generate">
+          生成缺口报告
+        </el-button>
+        <p v-if="selectedAnalysis" class="muted small">
+          将分析 {{ selectedAnalysis.doneCount }} 条匹配结果，聚合缺失技能并排序。
+        </p>
+      </el-empty>
+    </el-card>
+  </section>
+</template>
+
+<style scoped>
+.head-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.w-320 {
+  width: 320px;
+}
+
+.summary-card {
+  margin-bottom: 16px;
+}
+
+.summary-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.summary-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 6px;
+}
+
+.headline {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.5;
+  max-width: 620px;
+}
+
+.summary-stats {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.skill-name {
+  font-weight: 500;
+}
+
+.rate-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rate-bar {
+  flex: 1;
+}
+
+.tier-tag {
+  margin-right: 6px;
+}
+
+.priority {
+  font-weight: 600;
+}
+
+.explain {
+  margin-top: 12px;
+}
+
+.formula {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--el-text-color-regular);
+}
+
+.suggest-card {
+  height: 100%;
+}
+
+.suggestion {
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+
+.suggestion:last-child {
+  border-bottom: none;
+}
+
+.suggestion-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
+  color: #fff;
+  font-size: 12px;
+}
+
+.suggestion-line {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.suggestion-line b {
+  margin-right: 6px;
+  color: var(--el-text-color-primary);
+}
+
+.muted {
+  color: var(--el-text-color-secondary);
+}
+
+.small {
+  font-size: 12px;
+}
+</style>
