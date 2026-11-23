@@ -43,6 +43,35 @@ export const importJobsSchema = z.object({
   items: z.array(z.unknown()).min(1).max(5000),
 });
 
+/** 手动粘贴 JD 的请求体。 */
+export const manualJobSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  company: z.string().trim().min(1).max(120),
+  city: z.string().trim().max(50).default(''),
+  area: z.string().trim().max(50).default(''),
+  salaryText: z.string().trim().max(50).default(''),
+  experience: z.string().trim().max(30).default(''),
+  degree: z.string().trim().max(20).default(''),
+  skills: z.array(z.string().trim().min(1)).max(50).default([]),
+  jdText: z.string().min(10).max(20000),
+  url: z.string().trim().max(500).default(''),
+});
+
+export type ManualJobInput = z.infer<typeof manualJobSchema>;
+
+/** 手动 JD 的规则预填结果（全部可改，解析不到就空）。 */
+export const manualDraftSchema = z.object({
+  title: z.string().default(''),
+  company: z.string().default(''),
+  city: z.string().default(''),
+  salaryText: z.string().default(''),
+  experience: z.string().default(''),
+  degree: z.string().default(''),
+  skills: z.array(z.string()).default([]),
+});
+
+export type ManualDraft = z.infer<typeof manualDraftSchema>;
+
 /** 岗位列表查询参数。 */
 export const jobQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
@@ -54,6 +83,8 @@ export const jobQuerySchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /** 来源筛选：不传表示全部。 */
+  source: z.enum(['boss', 'manual']).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   sort: z.enum(['salary_desc', 'fetched_desc', 'score_desc']).default('fetched_desc'),

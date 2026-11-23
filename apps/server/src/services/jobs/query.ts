@@ -37,6 +37,10 @@ function buildWhere(query: JobQuery): WhereParts {
     conditions.push('j.experience = @exp');
     params['exp'] = query.exp;
   }
+  if (query.source) {
+    conditions.push('j.source = @source');
+    params['source'] = query.source;
+  }
   if (query.salaryMin !== undefined) {
     // 岗位上限 >= 期望下限，才算「够得着」
     conditions.push('j.salary_max is not null and j.salary_max >= @salaryMin');

@@ -154,6 +154,7 @@ interface MatchRow {
   salary_text: string;
   experience: string;
   degree: string;
+  source: string;
 }
 
 /** 解析 JSON 列，坏了给默认值。 */
@@ -192,12 +193,13 @@ function mapMatch(row: MatchRow, analysisId: string): MatchListItem {
       salaryText: row.salary_text,
       experience: row.experience,
       degree: row.degree,
+      source: row.source === 'manual' ? 'manual' : 'boss',
     },
   };
 }
 
 const MATCH_SELECT = `
-  select m.*, j.title, j.company, j.city, j.salary_text, j.experience, j.degree
+  select m.*, j.title, j.company, j.city, j.salary_text, j.experience, j.degree, j.source
   from matches m join jobs j on j.id = m.job_id
 `;
 

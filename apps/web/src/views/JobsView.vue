@@ -4,15 +4,33 @@
  *
  * 页面自己不做数据请求，全部走 store —— 这样「筛选条件跨页面保留」是免费的。
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { JobListItem } from '@gap/shared';
-import { importJobs } from '@/api/jobs';
+import type { JobListItem, ManualDraft } from '@gap/shared';
+import { createManualJob, importJobs, parseManualJd } from '@/api/jobs';
 import { useJobsStore } from '@/stores/jobs';
 
 const store = useJobsStore();
 const fileInput = ref<HTMLInputElement | null>(null);
 const importing = ref(false);
+
+/** 手动粘贴 JD 的弹窗状态。 */
+const manualVisible = ref(false);
+const manualText = ref('');
+const manualParsing = ref(false);
+const manualSaving = ref(false);
+const manualForm = reactive({
+  title: '',
+  company: '',
+  city: '',
+  area: '',
+  salaryText: '',
+  experience: '',
+  degree: '',
+  skills: [] as string[],
+  jdText: '',
+  url: '',
+});
 
 const salaryHint = computed(() => {
   const range = store.filters?.salaryRange;
@@ -91,6 +109,92 @@ function scoreType(score: number | null): 'success' | 'primary' | 'info' {
   if (score >= 60) return 'primary';
   return 'info';
 }
+
+/** 打开手动粘贴弹窗。 */
+function openManual(): void {
+  manualVisible.value = true;
+  manualText.value = '';
+  Object.assign(manualForm, {
+    title: '',
+    company: '',
+    city: '',
+    area: '',
+    salaryText: '',
+    experience: '',
+    degree: '',
+    skills: [],
+    jdText: '',
+    url: '',
+  });
+}
+
+/** 调后端做规则识别，把结果填进表单（用户可改）。 */
+async function runParse(): Promise<void> {
+  if (manualText.value.trim().length < 10) {
+    ElMessage.warning('先把 JD 粘进来');
+    return;
+  }
+
+  manualParsing.value = true;
+  try {
+    const draft: ManualDraft = await parseManualJd(manualText.value);
+    manualForm.title = draft.title || manualForm.title;
+    manualForm.company = draft.company || manualForm.company;
+    manualForm.city = draft.city || manualForm.city;
+    manualForm.salaryText = draft.salaryText || manualForm.salaryText;
+    manualForm.experience = draft.experience || manualForm.experience;
+    manualForm.degree = draft.degree || manualForm.degree;
+    manualForm.skills = draft.skills.length > 0 ? draft.skills : manualForm.skills;
+    manualForm.jdText = manualText.value;
+    ElMessage.success('已识别，核对后保存');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '识别失败');
+  } finally {
+    manualParsing.value = false;
+  }
+}
+
+/** 粘贴后自动识别一次（延迟 100ms 等粘贴内容落地）。 */
+function onPasteAutoParse(): void {
+  window.setTimeout(() => {
+    void runParse();
+  }, 100);
+}
+
+/** 保存手动岗位。 */
+async function saveManual(): Promise<void> {
+  if (manualForm.title.trim().length === 0 || manualForm.company.trim().length === 0) {
+    ElMessage.warning('岗位名和公司名是必填的');
+    return;
+  }
+  if (manualForm.jdText.trim().length < 10) {
+    ElMessage.warning('JD 正文太短，至少 10 个字');
+    return;
+  }
+
+  manualSaving.value = true;
+  try {
+    await createManualJob({
+      title: manualForm.title.trim(),
+      company: manualForm.company.trim(),
+      city: manualForm.city.trim(),
+      area: manualForm.area.trim(),
+      salaryText: manualForm.salaryText.trim(),
+      experience: manualForm.experience.trim(),
+      degree: manualForm.degree.trim(),
+      skills: manualForm.skills,
+      jdText: manualForm.jdText,
+      url: manualForm.url.trim(),
+    });
+    manualVisible.value = false;
+    ElMessage.success('已加入岗位库（来源：手动）');
+    await store.refreshAfterImport();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    manualSaving.value = false;
+  }
+}
 </script>
 
 <template>
@@ -99,6 +203,7 @@ function scoreType(score: number | null): 'success' | 'primary' | 'info' {
       <h1 class="page-title">岗位库</h1>
       <el-tag type="info" effect="plain">共 {{ store.total }} 条</el-tag>
       <div class="head-actions">
+        <el-button type="primary" @click="openManual">粘贴 JD</el-button>
         <el-button :loading="importing" @click="fileInput?.click()">导入 JSON</el-button>
         <input
           ref="fileInput"
@@ -131,6 +236,16 @@ function scoreType(score: number | null): 'success' | 'primary' | 'info' {
             :label="exp"
             :value="exp"
           />
+        </el-select>
+        <el-select
+          v-model="store.query.source"
+          placeholder="来源"
+          class="w-120"
+          @change="store.applyFilters()"
+        >
+          <el-option label="全部来源" value="" />
+          <el-option label="BOSS" value="boss" />
+          <el-option label="手动" value="manual" />
         </el-select>
         <div class="salary-range">
           <el-input-number
@@ -178,7 +293,12 @@ function scoreType(score: number | null): 'success' | 'primary' | 'info' {
         <el-table-column label="岗位 / 公司" min-width="260">
           <template #default="{ row }: { row: JobListItem }">
             <div class="job-title">{{ row.title }}</div>
-            <div class="job-company">{{ row.company }} · {{ row.city }}{{ row.area ? `·${row.area}` : '' }}</div>
+            <div class="job-company">
+              {{ row.company }} · {{ row.city }}{{ row.area ? `·${row.area}` : '' }}
+              <el-tag v-if="row.source === 'manual'" size="small" type="warning" effect="plain">
+                手动
+              </el-tag>
+            </div>
           </template>
         </el-table-column>
 
@@ -248,6 +368,90 @@ function scoreType(score: number | null): 'success' | 'primary' | 'info' {
         />
       </div>
     </el-card>
+
+    <el-dialog v-model="manualVisible" title="粘贴 JD（非 BOSS 岗位）" width="720px">
+      <el-input
+        v-model="manualText"
+        type="textarea"
+        :rows="7"
+        placeholder="把猎聘 / 拉勾 / 公司官网的 JD 整段粘进来，粘贴后会自动识别字段"
+        @paste="onPasteAutoParse"
+      />
+
+      <div class="manual-actions">
+        <el-button :loading="manualParsing" @click="runParse">重新识别</el-button>
+        <span class="muted small">识别是本地规则，不花 token；识别不准直接改下面表单</span>
+      </div>
+
+      <el-form label-width="80px" label-position="left" class="manual-form">
+        <el-form-item label="岗位名" required>
+          <el-input v-model="manualForm.title" />
+        </el-form-item>
+        <el-form-item label="公司" required>
+          <el-input v-model="manualForm.company" />
+        </el-form-item>
+
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="城市">
+              <el-input v-model="manualForm.city" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="区域">
+              <el-input v-model="manualForm.area" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="薪资">
+              <el-input v-model="manualForm.salaryText" placeholder="10-15K" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="经验">
+              <el-input v-model="manualForm.experience" placeholder="1-3年" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="学历">
+              <el-input v-model="manualForm.degree" placeholder="本科" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="链接">
+              <el-input v-model="manualForm.url" placeholder="可选" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-form-item label="技能">
+          <el-select
+            v-model="manualForm.skills"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            class="w-full"
+            placeholder="回车添加，例如 Vue3"
+          />
+        </el-form-item>
+
+        <el-form-item label="JD 正文" required>
+          <el-input v-model="manualForm.jdText" type="textarea" :rows="6" />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="manualVisible = false">取消</el-button>
+        <el-button type="primary" :loading="manualSaving" @click="saveManual">保存并入库</el-button>
+      </template>
+    </el-dialog>
 
     <el-drawer v-model="store.detailVisible" title="岗位详情" size="640px">
       <div v-loading="store.detailLoading" class="drawer-body">
@@ -319,6 +523,25 @@ function scoreType(score: number | null): 'success' | 'primary' | 'info' {
 
 .w-90 {
   width: 90px;
+}
+
+.w-120 {
+  width: 120px;
+}
+
+.manual-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+}
+
+.manual-form {
+  margin-top: 8px;
+}
+
+.w-full {
+  width: 100%;
 }
 
 .salary-range {

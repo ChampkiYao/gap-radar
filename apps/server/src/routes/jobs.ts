@@ -6,12 +6,13 @@
  */
 
 import { Router } from 'express';
-import { importJobsSchema, jobQuerySchema } from '@gap/shared';
+import { importJobsSchema, jobQuerySchema, manualJobSchema } from '@gap/shared';
 import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { archiveJobs, archiveStale, stalePreview } from '../services/jobs/archive';
 import { importJobpilotRows } from '../services/jobs/import';
+import { createManualJob, parseManualJd } from '../services/jobs/manual';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
 import { buildTriage } from '../services/jobs/triage';
 
@@ -79,6 +80,23 @@ jobsRouter.post('/jobs/stale/archive', (req, res) => {
 
   const archived = archiveStale(getDb(), parsed.data.days);
   res.json({ ok: true, data: { archived, days: parsed.data.days } });
+});
+
+/** POST /api/jobs/manual/parse —— 粘贴文本，返回规则预填字段（不落库）。 */
+jobsRouter.post('/jobs/manual/parse', (req, res) => {
+  const schema = z.object({ text: z.string().min(10).max(20000) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('需要 { text }（至少 10 个字）', parsed.error.issues);
+
+  res.json({ ok: true, data: parseManualJd(parsed.data.text) });
+});
+
+/** POST /api/jobs/manual —— 保存手动岗位，来源标记为 manual。 */
+jobsRouter.post('/jobs/manual', (req, res) => {
+  const parsed = manualJobSchema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('手动岗位字段不合法', parsed.error.issues);
+
+  res.status(201).json({ ok: true, data: createManualJob(getDb(), parsed.data) });
 });
 
 /** GET /api/jobs/:id —— 含 JD 全文，供详情抽屉使用。 */

@@ -6,8 +6,8 @@
  * - 所有 `*_json` 列在类型上已经是解析后的结构化类型，不做二次 `JSON.parse` 猜测。
  */
 
-/** 招聘站点；当前只有 BOSS 直聘。 */
-export type JobSource = 'boss';
+/** 招聘来源；`manual` 表示手动粘贴的非 BOSS 岗位。 */
+export type JobSource = 'boss' | 'manual';
 
 /** 岗位（API 视图）。 */
 export interface Job {
@@ -304,6 +304,8 @@ export interface MatchListItem extends MatchResult {
     salaryText: string;
     experience: string;
     degree: string;
+    /** 岗位来源，手动粘贴的会标 manual。 */
+    source: JobSource;
   };
 }
 

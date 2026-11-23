@@ -13,6 +13,7 @@ import { fetchJob, fetchJobFilters, fetchJobs } from '@/api/jobs';
 interface QueryState {
   q: string;
   exp: string;
+  source: '' | 'boss' | 'manual';
   salaryMin: number | undefined;
   salaryMax: number | undefined;
   onlyUnmatched: boolean;
@@ -25,6 +26,7 @@ function defaultQuery(): QueryState {
   return {
     q: '',
     exp: '',
+    source: '',
     salaryMin: undefined,
     salaryMax: undefined,
     onlyUnmatched: false,
@@ -55,6 +57,7 @@ export const useJobsStore = defineStore('jobs', () => {
       const result = await fetchJobs({
         q: query.q,
         exp: query.exp || undefined,
+        source: query.source || undefined,
         salaryMin: query.salaryMin,
         salaryMax: query.salaryMax,
         onlyUnmatched: query.onlyUnmatched,

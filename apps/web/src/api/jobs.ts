@@ -10,6 +10,7 @@ import type {
   Job,
   JobFilters,
   JobListItem,
+  ManualDraft,
   PageResult,
   StalePreview,
   TriageResult,
@@ -21,6 +22,7 @@ export interface JobListParams {
   q?: string;
   city?: string;
   exp?: string;
+  source?: 'boss' | 'manual';
   salaryMin?: number;
   salaryMax?: number;
   onlyUnmatched?: boolean;
@@ -35,6 +37,7 @@ function buildQuery(params: JobListParams): string {
   if (params.q?.trim()) search.set('q', params.q.trim());
   if (params.city) search.set('city', params.city);
   if (params.exp) search.set('exp', params.exp);
+  if (params.source) search.set('source', params.source);
   if (params.salaryMin !== undefined) search.set('salaryMin', String(params.salaryMin));
   if (params.salaryMax !== undefined) search.set('salaryMax', String(params.salaryMax));
   if (params.onlyUnmatched) search.set('onlyUnmatched', 'true');
@@ -92,4 +95,28 @@ export function fetchStaleJobs(days: number): Promise<StalePreview> {
 /** 归档过期岗位。 */
 export function archiveStaleJobs(days: number): Promise<{ archived: number; days: number }> {
   return post<{ archived: number; days: number }>('/jobs/stale/archive', { days });
+}
+
+/** 粘贴 JD 后自动识别字段（规则解析，不花钱）。 */
+export function parseManualJd(text: string): Promise<ManualDraft> {
+  return post<ManualDraft>('/jobs/manual/parse', { text });
+}
+
+/** 手动岗位保存请求体。 */
+export interface ManualJobPayload {
+  title: string;
+  company: string;
+  city: string;
+  area: string;
+  salaryText: string;
+  experience: string;
+  degree: string;
+  skills: string[];
+  jdText: string;
+  url: string;
+}
+
+/** 保存手动岗位（来源标 manual）。 */
+export function createManualJob(payload: ManualJobPayload): Promise<Job> {
+  return post<Job>('/jobs/manual', payload);
 }

@@ -46,7 +46,7 @@ export function parseStringArray(raw: string): string[] {
 export function mapJobRow(row: JobRow): Job {
   return {
     id: row.id,
-    source: row.source === 'boss' ? 'boss' : 'boss',
+    source: row.source === 'manual' ? 'manual' : 'boss',
     encryptJobId: row.encrypt_job_id,
     title: row.title,
     company: row.company,
