@@ -114,9 +114,38 @@ export const llmMatchSchema = z.object({
   pros: z.array(z.string()).max(10),
   cons: z.array(z.string()).max(10),
   advice: z.string().max(500),
+  /** 给 HR 的第一句招呼语：结合岗位与简历，可直接复制发送。 */
+  greeting: z.string().max(200),
 });
 
 export type LlmMatch = z.infer<typeof llmMatchSchema>;
+
+/**
+ * 简历文件解析出的草稿：AI 从 PDF/Word/文本里抽出的结构化字段。
+ *
+ * 全部允许缺省：解析器宁可留空让用户补，也不要编造。
+ */
+export const resumeDraftSchema = z.object({
+  name: z.string().max(100).default(''),
+  years: z.coerce.number().int().min(0).max(60).nullable().default(null),
+  degree: z.string().max(20).default(''),
+  city: z.string().max(50).default(''),
+  skills: z.array(z.string()).max(100).default([]),
+  summaryMd: z.string().max(5000).default(''),
+  projects: z
+    .array(
+      z.object({
+        name: z.string().default(''),
+        role: z.string().default(''),
+        period: z.string().default(''),
+        highlights: z.array(z.string()).default([]),
+      }),
+    )
+    .max(20)
+    .default([]),
+});
+
+export type ResumeDraft = z.infer<typeof resumeDraftSchema>;
 
 /** 缺口报告 payload（落库前校验）。 */
 export const gapReportPayloadSchema = z.object({

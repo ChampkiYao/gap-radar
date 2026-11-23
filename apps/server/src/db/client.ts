@@ -64,6 +64,7 @@ function migrate(db: Db): void {
   // 那样已升级的库就永远补不上。pragma table_info 判断一次很便宜。
   ensureColumn(db, 'resume', 'degree', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'resume', 'city', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'matches', 'greeting', "TEXT NOT NULL DEFAULT ''");
   // 采集条件先补列，再做重建（重建 SQL 会带上这一列）
   ensureColumn(db, 'crawl_tasks', 'filters_json', "TEXT NOT NULL DEFAULT '{}'");
 

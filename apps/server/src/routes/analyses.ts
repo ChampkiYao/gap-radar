@@ -122,6 +122,18 @@ analysesRouter.post('/analyses/:id/cancel', (req, res) => {
   res.json({ ok: true, data: { id: req.params.id, status: 'cancelled' } });
 });
 
+/** DELETE /api/analyses/:id —— 删除批次（matches 级联删除）。 */
+analysesRouter.delete('/analyses/:id', (req, res) => {
+  const db = getDb();
+  const row = db.prepare('select id from analysis where id = ?').get(req.params.id) as
+    | { id: string }
+    | undefined;
+  if (!row) throw notFound(`批次 ${req.params.id} 不存在`);
+
+  db.prepare('delete from analysis where id = ?').run(req.params.id);
+  res.json({ ok: true, data: { id: req.params.id, deleted: true } });
+});
+
 interface MatchRow {
   job_id: number;
   score: number;
@@ -132,6 +144,7 @@ interface MatchRow {
   pros_json: string;
   cons_json: string;
   advice: string;
+  greeting: string;
   tokens: number;
   cached: number;
   created_at: string;
@@ -167,6 +180,7 @@ function mapMatch(row: MatchRow, analysisId: string): MatchListItem {
     pros: parseJson<string[]>(row.pros_json, []),
     cons: parseJson<string[]>(row.cons_json, []),
     advice: row.advice,
+    greeting: row.greeting,
     tokens: row.tokens,
     cached: row.cached === 1,
     createdAt: row.created_at,

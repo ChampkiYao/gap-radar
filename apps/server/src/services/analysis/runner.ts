@@ -124,10 +124,10 @@ export async function runAnalysis(db: Db, analysisId: string, concurrency = 3): 
   const insertMatch = db.prepare(
     `insert into matches (
        analysis_id, job_id, score, sub_scores_json, matched_skills_json, missing_skills_json,
-       verdict, pros_json, cons_json, advice, tokens, cached, created_at
+       verdict, pros_json, cons_json, advice, greeting, tokens, cached, created_at
      ) values (
        @analysisId, @jobId, @score, @subScores, @matched, @missing,
-       @verdict, @pros, @cons, @advice, @tokens, @cached, @createdAt
+       @verdict, @pros, @cons, @advice, @greeting, @tokens, @cached, @createdAt
      )
      on conflict (analysis_id, job_id) do update set
        score = excluded.score,
@@ -138,6 +138,7 @@ export async function runAnalysis(db: Db, analysisId: string, concurrency = 3): 
        pros_json = excluded.pros_json,
        cons_json = excluded.cons_json,
        advice = excluded.advice,
+       greeting = excluded.greeting,
        tokens = excluded.tokens,
        cached = excluded.cached,
        created_at = excluded.created_at`,
@@ -165,6 +166,7 @@ export async function runAnalysis(db: Db, analysisId: string, concurrency = 3): 
             pros: JSON.stringify(outcome.match.pros),
             cons: JSON.stringify(outcome.match.cons),
             advice: outcome.match.advice,
+            greeting: outcome.match.greeting,
             tokens: outcome.tokens,
             cached: outcome.cached ? 1 : 0,
             createdAt: new Date().toISOString(),

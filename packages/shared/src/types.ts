@@ -116,6 +116,8 @@ export interface MatchResult {
   pros: string[];
   cons: string[];
   advice: string;
+  /** 给 HR 的第一句招呼语。 */
+  greeting: string;
   tokens: number;
   cached: boolean;
   createdAt: string;

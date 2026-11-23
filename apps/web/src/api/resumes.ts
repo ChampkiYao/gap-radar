@@ -2,8 +2,30 @@
  * 简历接口封装。
  */
 
-import type { Resume } from '@gap/shared';
+import type { Resume, ResumeDraft } from '@gap/shared';
 import { get, post, request } from './client';
+
+/** 列文件转 base64（分块，避免大数组一次性展开爆栈）。 */
+function toBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+
+  return btoa(binary);
+}
+
+/** 上传简历文件，让后端解析成结构化草稿（不落库）。 */
+export async function parseResumeFile(file: File): Promise<ResumeDraft> {
+  const buffer = await file.arrayBuffer();
+  return post<ResumeDraft>('/resumes/parse', {
+    filename: file.name,
+    contentBase64: toBase64(buffer),
+  });
+}
 
 /** 表单提交体（与后端 resumeInputSchema 对齐）。 */
 export interface ResumePayload {

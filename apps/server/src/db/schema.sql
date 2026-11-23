@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS matches (
   pros_json           TEXT NOT NULL DEFAULT '[]',
   cons_json           TEXT NOT NULL DEFAULT '[]',
   advice              TEXT NOT NULL DEFAULT '',
+  greeting            TEXT NOT NULL DEFAULT '',
   tokens              INTEGER NOT NULL DEFAULT 0,
   cached              INTEGER NOT NULL DEFAULT 0,
   created_at          TEXT NOT NULL,

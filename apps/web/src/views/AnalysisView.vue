@@ -7,11 +7,12 @@
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import type { AnalysisDetail, MatchListItem, Resume } from '@gap/shared';
 import {
   cancelAnalysis,
   createAnalysis,
+  deleteAnalysis,
   fetchAnalyses,
   fetchAnalysis,
   fetchMatches,
@@ -166,6 +167,32 @@ async function switchAnalysis(id: string): Promise<void> {
   }
 }
 
+/** 删除当前批次（连带结果），需要二次确认。 */
+async function removeAnalysis(): Promise<void> {
+  if (!current.value) return;
+
+  try {
+    await ElMessageBox.confirm(
+      `删除批次 ${current.value.id} 及其 ${current.value.doneCount} 条匹配结果？此操作不可恢复。`,
+      '确认删除',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+
+  try {
+    await deleteAnalysis(current.value.id);
+    stopPolling();
+    current.value = null;
+    items.value = [];
+    ElMessage.success('已删除');
+    await loadHistoryQuietly();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
+
 function openMatch(match: MatchListItem): void {
   selectedMatch.value = match;
   dialogVisible.value = true;
@@ -175,6 +202,19 @@ function openMatch(match: MatchListItem): void {
 function goGap(): void {
   if (!current.value) return;
   void router.push({ path: '/gap', query: { analysisId: current.value.id } });
+}
+
+/** 复制招呼语到剪贴板。 */
+async function copyGreeting(): Promise<void> {
+  const text = selectedMatch.value?.greeting;
+  if (!text) return;
+
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('招呼语已复制，去 BOSS 粘贴给 HR');
+  } catch {
+    ElMessage.error('复制失败，请手动选中复制');
+  }
 }
 
 function formatEta(seconds: number | null): string {
@@ -277,6 +317,7 @@ function statusText(status: AnalysisDetail['status']): string {
         <el-button v-if="current.status === 'done' && current.doneCount > 0" text type="primary" @click="goGap">
           查看缺口报告
         </el-button>
+        <el-button v-if="!running" text type="danger" @click="removeAnalysis">删除批次</el-button>
         <el-button v-if="running" text type="danger" @click="cancel">取消</el-button>
       </div>
 
@@ -380,6 +421,14 @@ function statusText(status: AnalysisDetail['status']): string {
             <li v-for="pro in selectedMatch.pros" :key="pro" class="pro">{{ pro }}</li>
             <li v-for="con in selectedMatch.cons" :key="con" class="con">{{ con }}</li>
           </ul>
+        </div>
+
+        <div class="dialog-section">
+          <div class="section-label">
+            招呼语
+            <el-button text type="primary" size="small" @click="copyGreeting">复制</el-button>
+          </div>
+          <p class="greeting">{{ selectedMatch.greeting || '（这次匹配没有生成招呼语）' }}</p>
         </div>
 
         <div class="dialog-section">
@@ -550,5 +599,14 @@ function statusText(status: AnalysisDetail['status']): string {
   margin: 0;
   font-size: 13px;
   line-height: 1.7;
+}
+
+.greeting {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--el-color-primary-light-9);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.8;
 }
 </style>

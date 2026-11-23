@@ -27,7 +27,8 @@ export function buildSystemPrompt(): string {
   "verdict": "一句话结论（不超过 40 字）",
   "pros": ["优势，最多 3 条"],
   "cons": ["劣势，最多 3 条"],
-  "advice": "给候选人的一句具体建议（不超过 60 字）"
+  "advice": "给候选人的一句具体建议（不超过 60 字）",
+  "greeting": "给 HR 的开口招呼语（不超过 80 字）"
 }
 
 四项子分的判定口径（严格按此打分）：
@@ -43,6 +44,8 @@ export function buildSystemPrompt(): string {
 规则：
 - 技能名统一用 JD 里的原始写法（JD 写 Vue3 就别写 Vue.js）。
 - missingSkills 只写 JD 明确要求、简历确实没有的；不要脑补。
+- greeting 是给 HR 的第一句话：一句问候 + 一个和岗位最相关的经历/技能 + 表达意向；
+  口语化、不卑不亢，不编造简历里没有的经历，不要出现「简历」「JD」这类词。
 - 只输出 JSON，不要 markdown 代码块，不要解释。`;
 }
 

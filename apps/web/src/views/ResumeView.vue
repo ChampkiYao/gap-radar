@@ -7,11 +7,12 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { Resume } from '@gap/shared';
+import type { Resume, ResumeDraft } from '@gap/shared';
 import {
   activateResume,
   createResume,
   fetchResumes,
+  parseResumeFile,
   updateResume,
 } from '@/api/resumes';
 
@@ -36,6 +37,8 @@ const resumes = ref<Resume[]>([]);
 const editingId = ref<string | null>(null);
 const loading = ref(false);
 const saving = ref(false);
+const uploading = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
 
 const form = reactive<ResumeForm>(blankForm());
 
@@ -119,6 +122,44 @@ function addProject(): void {
   form.projects.push({ name: '', role: '', period: '', highlightsText: '' });
 }
 
+/** 上传文件 → 后端解析成草稿 → 填进表单（不自动保存，先让人核对）。 */
+async function onFileChange(event: Event): Promise<void> {
+  const target = event.target as HTMLInputElement;
+  const file = target.files?.[0];
+  if (!file) return;
+
+  uploading.value = true;
+  try {
+    const draft = await parseResumeFile(file);
+    applyDraft(draft, file.name);
+    ElMessage.success('已解析成草稿，请核对后点「保存」');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '解析失败');
+  } finally {
+    uploading.value = false;
+    target.value = '';
+  }
+}
+
+/** 用解析结果覆盖表单；作为新简历处理，避免误改已有简历。 */
+function applyDraft(draft: ResumeDraft, filename: string): void {
+  const fallbackName = filename.replace(/\.[^.]+$/, '');
+
+  editingId.value = null;
+  form.name = draft.name.trim() || fallbackName;
+  form.years = draft.years;
+  form.degree = draft.degree;
+  form.city = draft.city;
+  form.skills = [...draft.skills];
+  form.summaryMd = draft.summaryMd;
+  form.projects = draft.projects.map((project) => ({
+    name: project.name,
+    role: project.role,
+    period: project.period,
+    highlightsText: project.highlights.join('\n'),
+  }));
+}
+
 function removeProject(index: number): void {
   form.projects.splice(index, 1);
 }
@@ -168,6 +209,14 @@ onMounted(load);
       <h1 class="page-title">简历</h1>
       <el-tag v-if="activeId" type="success" effect="plain">已有一份启用中</el-tag>
       <div class="head-actions">
+        <el-button :loading="uploading" @click="fileInput?.click()">上传简历文件</el-button>
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".pdf,.docx,.md,.markdown,.txt"
+          hidden
+          @change="onFileChange"
+        >
         <el-button @click="createNew">新建空白</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </div>
