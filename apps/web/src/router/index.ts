@@ -1,7 +1,7 @@
 /**
  * 路由与导航的唯一来源：左侧菜单、面包屑、路由表都读 `NAV_ITEMS`。
  *
- * 现在六个页面都指向占位组件，后续每个 P0/P1/P2 任务只替换对应 component。
+ * 现在只有岗位库是真实页面，其余五个指向占位组件，后续每个任务只替换对应 component。
  */
 
 import { createRouter, createWebHistory } from 'vue-router';
@@ -25,12 +25,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { path: '/settings', title: '设置', hint: 'LLM 配置、计价参数、缓存清理' },
 ];
 
+/**
+ * 已实现的页面登记在这里；没登记的走占位页。
+ * 加页面时只加一行映射，不改路由表结构。
+ */
+const VIEW_COMPONENTS: Record<string, RouteRecordRaw['component']> = {
+  '/jobs': () => import('@/views/JobsView.vue'),
+};
+
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/jobs' },
   ...NAV_ITEMS.map<RouteRecordRaw>((item) => ({
     path: item.path,
     name: item.path.slice(1),
-    component: () => import('@/views/PlaceholderView.vue'),
+    component: VIEW_COMPONENTS[item.path] ?? (() => import('@/views/PlaceholderView.vue')),
     meta: { title: item.title, hint: item.hint },
   })),
   { path: '/:pathMatch(.*)*', redirect: '/jobs' },

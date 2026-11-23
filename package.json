@@ -18,12 +18,17 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "check:any": "node scripts/check-any.mjs",
+    "data:export": "node scripts/export-jobpilot.mjs",
+    "data:import": "node scripts/import-jobs.mjs",
+    "data:sync": "node scripts/export-jobpilot.mjs && node scripts/import-jobs.mjs",
     "verify": "pnpm type-check && pnpm lint && pnpm check:any && pnpm build && pnpm test"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "better-sqlite3": "^13.2.0",
     "eslint": "^9.39.5",
     "eslint-plugin-vue": "^10.12.1",
+    "globals": "^17.14.0",
     "typescript-eslint": "^8.73.0",
     "vue-eslint-parser": "^10.4.2"
   }

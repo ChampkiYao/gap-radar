@@ -1,0 +1,161 @@
+/**
+ * 岗位查询：列表（筛选+分页+排序）、详情、筛选项。
+ *
+ * SQL 拼接用「条件数组 + 命名参数」，不把用户输入直接拼进字符串；
+ * `onlyUnmatched` 依赖 `matches` 表的 `max(score)` 子查询。
+ */
+
+import type { Job, JobFilters, JobListItem, JobQuery, PageResult } from '@gap/shared';
+import type { Db } from '../../db/client';
+import { mapJobRow } from './mapper';
+import type { JobRow } from './mapper';
+
+/** 列表行 = 岗位行 + 历史最高分。 */
+type JobListRow = JobRow & { best_score: number | null };
+
+interface WhereParts {
+  clause: string;
+  params: Record<string, unknown>;
+}
+
+/** 把筛选条件翻译成 WHERE 片段（命名参数防注入）。 */
+function buildWhere(query: JobQuery): WhereParts {
+  const conditions: string[] = [];
+  const params: Record<string, unknown> = {};
+
+  if (query.q) {
+    conditions.push('(j.title like @keyword or j.company like @keyword)');
+    params['keyword'] = `%${query.q}%`;
+  }
+  if (query.city) {
+    conditions.push('j.city = @city');
+    params['city'] = query.city;
+  }
+  if (query.exp) {
+    conditions.push('j.experience = @exp');
+    params['exp'] = query.exp;
+  }
+  if (query.salaryMin !== undefined) {
+    // 岗位上限 >= 期望下限，才算「够得着」
+    conditions.push('j.salary_max is not null and j.salary_max >= @salaryMin');
+    params['salaryMin'] = query.salaryMin;
+  }
+  if (query.salaryMax !== undefined) {
+    conditions.push('j.salary_min is not null and j.salary_min <= @salaryMax');
+    params['salaryMax'] = query.salaryMax;
+  }
+  if (query.onlyUnmatched) {
+    conditions.push('bm.best_score is null');
+  }
+
+  return {
+    clause: conditions.length > 0 ? `where ${conditions.join(' and ')}` : '',
+    params,
+  };
+}
+
+/** 排序白名单：字符串永远不直接进 SQL。 */
+const ORDER_BY: Record<JobQuery['sort'], string> = {
+  salary_desc: 'order by (j.salary_max is null) asc, j.salary_max desc, j.salary_min desc, j.id desc',
+  fetched_desc: 'order by j.fetched_at desc, j.id desc',
+  score_desc: 'order by (bm.best_score is null) asc, bm.best_score desc, j.fetched_at desc',
+};
+
+/** 每个岗位取历史最高分，供「已匹配」标记与按分数排序。 */
+const BEST_SCORE_JOIN = `
+  left join (
+    select job_id, max(score) as best_score from matches group by job_id
+  ) bm on bm.job_id = j.id
+`;
+
+/** 分页查询岗位列表。 */
+export function listJobs(db: Db, query: JobQuery): PageResult<JobListItem> {
+  const where = buildWhere(query);
+
+  const totalRow = db
+    .prepare(`select count(*) as total from jobs j ${BEST_SCORE_JOIN} ${where.clause}`)
+    .get(where.params) as { total: number } | undefined;
+
+  const offset = (query.page - 1) * query.pageSize;
+  const rows = db
+    .prepare(
+      `select j.*, bm.best_score
+       from jobs j
+       ${BEST_SCORE_JOIN}
+       ${where.clause}
+       ${ORDER_BY[query.sort]}
+       limit @limit offset @offset`,
+    )
+    .all({ ...where.params, limit: query.pageSize, offset }) as unknown as JobListRow[];
+
+  const items = rows.map<JobListItem>((row) => ({
+    ...mapJobRow(row),
+    matched: row.best_score !== null,
+    bestScore: row.best_score,
+  }));
+
+  return { items, total: totalRow?.total ?? 0, page: query.page, pageSize: query.pageSize };
+}
+
+/** 单条详情（含 JD 全文）。 */
+export function getJob(db: Db, id: number): Job | null {
+  const row = db.prepare('select * from jobs where id = ?').get(id) as unknown as
+    | JobRow
+    | undefined;
+  return row ? mapJobRow(row) : null;
+}
+
+/** 筛选项：前端下拉框与薪资滑条的取值范围（类型见 @gap/shared）。 */
+export function getJobFilters(db: Db): JobFilters {
+  const pick = (sql: string): string[] =>
+    (db.prepare(sql).all() as unknown as Array<{ value: string }>).map((row) => row.value);
+
+  const cities = pick(
+    "select distinct city as value from jobs where city <> '' order by city",
+  );
+  const experiences = pick(
+    "select distinct experience as value from jobs where experience <> '' order by experience",
+  );
+  const degrees = pick(
+    "select distinct degree as value from jobs where degree <> '' order by degree",
+  );
+
+  const range = db
+    .prepare('select min(salary_min) as min, max(salary_max) as max, count(*) as total from jobs')
+    .get() as { min: number | null; max: number | null; total: number } | undefined;
+
+  // 技能频次：283 条岗位的 JSON 展开，内存里数一遍就够；数据量再大才需要建关联表。
+  const skillRows = db.prepare('select skills_json from jobs').all() as unknown as Array<{
+    skills_json: string;
+  }>;
+  const counter = new Map<string, number>();
+  for (const row of skillRows) {
+    const skills = parseSkillsQuietly(row.skills_json);
+    for (const skill of skills) {
+      counter.set(skill, (counter.get(skill) ?? 0) + 1);
+    }
+  }
+  const topSkills = [...counter.entries()]
+    .map(([skill, count]) => ({ skill, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 20);
+
+  return {
+    cities,
+    experiences,
+    degrees,
+    salaryRange: { min: range?.min ?? null, max: range?.max ?? null },
+    topSkills,
+    total: range?.total ?? 0,
+  };
+}
+
+/** 这里不依赖 mapper，避免循环引用；坏 JSON 按空数组。 */
+function parseSkillsQuietly(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}

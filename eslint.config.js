@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import pluginVue from 'eslint-plugin-vue';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -16,6 +17,13 @@ export default tseslint.config(
     },
   },
   {
+    // 前端代码跑在浏览器里：DOM 类型、fetch、localStorage 都是全局
+    files: ['apps/web/**/*.{ts,vue}'],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
+  {
     // 构建脚本/校验脚本跑在 Node 里，不是浏览器环境
     files: ['scripts/**/*.mjs'],
     languageOptions: {
@@ -23,6 +31,7 @@ export default tseslint.config(
         console: 'readonly',
         process: 'readonly',
         URL: 'readonly',
+        fetch: 'readonly',
       },
     },
   },

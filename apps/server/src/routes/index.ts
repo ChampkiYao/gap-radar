@@ -7,7 +7,9 @@
 
 import { Router } from 'express';
 import { healthRouter } from './health';
+import { jobsRouter } from './jobs';
 
 export const apiRouter: Router = Router();
 
 apiRouter.use(healthRouter);
+apiRouter.use(jobsRouter);

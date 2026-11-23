@@ -208,3 +208,22 @@ export interface PageResult<T> {
   page: number;
   pageSize: number;
 }
+
+/** 岗位筛选项（下拉框与滑条的取值范围）。 */
+export interface JobFilters {
+  cities: string[];
+  experiences: string[];
+  degrees: string[];
+  salaryRange: { min: number | null; max: number | null };
+  topSkills: Array<{ skill: string; count: number }>;
+  total: number;
+}
+
+/** 导入结果摘要。 */
+export interface ImportSummary {
+  received: number;
+  inserted: number;
+  updated: number;
+  skipped: number;
+  invalid: Array<{ index: number; reason: string }>;
+}

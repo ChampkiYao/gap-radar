@@ -1,0 +1,64 @@
+/**
+ * 岗位相关的接口调用。
+ *
+ * 查询参数拼装在 `buildQuery` 里做：空值不发送，数字转字符串，
+ * 这样后端 zod 的 coerce 才能拿到干净输入。
+ */
+
+import type {
+  ImportSummary,
+  Job,
+  JobFilters,
+  JobListItem,
+  PageResult,
+} from '@gap/shared';
+import { get, post } from './client';
+
+/** 列表查询参数（与后端 jobQuerySchema 对齐）。 */
+export interface JobListParams {
+  q?: string;
+  city?: string;
+  exp?: string;
+  salaryMin?: number;
+  salaryMax?: number;
+  onlyUnmatched?: boolean;
+  page: number;
+  pageSize: number;
+  sort: 'salary_desc' | 'fetched_desc' | 'score_desc';
+}
+
+function buildQuery(params: JobListParams): string {
+  const search = new URLSearchParams();
+
+  if (params.q?.trim()) search.set('q', params.q.trim());
+  if (params.city) search.set('city', params.city);
+  if (params.exp) search.set('exp', params.exp);
+  if (params.salaryMin !== undefined) search.set('salaryMin', String(params.salaryMin));
+  if (params.salaryMax !== undefined) search.set('salaryMax', String(params.salaryMax));
+  if (params.onlyUnmatched) search.set('onlyUnmatched', 'true');
+  search.set('page', String(params.page));
+  search.set('pageSize', String(params.pageSize));
+  search.set('sort', params.sort);
+
+  return search.toString();
+}
+
+/** 岗位列表。 */
+export function fetchJobs(params: JobListParams): Promise<PageResult<JobListItem>> {
+  return get<PageResult<JobListItem>>(`/jobs?${buildQuery(params)}`);
+}
+
+/** 筛选项。 */
+export function fetchJobFilters(): Promise<JobFilters> {
+  return get<JobFilters>('/jobs/filters');
+}
+
+/** 岗位详情（含 JD 全文）。 */
+export function fetchJob(id: number): Promise<Job> {
+  return get<Job>(`/jobs/${id}`);
+}
+
+/** 导入 jobpilot 导出的 items。 */
+export function importJobs(items: unknown[]): Promise<ImportSummary> {
+  return post<ImportSummary>('/jobs/import', { source: 'boss', items });
+}
