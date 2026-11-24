@@ -322,6 +322,34 @@ export interface CompanyDetail {
   }>;
 }
 
+/** 转岗目标角色（按岗位标题聚合）。 */
+export interface CareerRole {
+  key: string;
+  label: string;
+  jobCount: number;
+  salaryMin: number | null;
+  salaryMax: number | null;
+}
+
+/** 转岗路径。 */
+export interface CareerPath {
+  keyword: string;
+  jobCount: number;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  /** 目标岗位的技能需求覆盖度（0-100）。 */
+  readiness: number;
+  sharedSkills: string[];
+  /** 分阶段要补的技能。 */
+  phases: Array<{
+    title: string;
+    items: Array<{ skill: string; count: number; learnCost: number }>;
+  }>;
+  /** 目标岗位样例。 */
+  sampleJobs: Array<{ id: number; title: string; company: string; salaryText: string }>;
+  resumeName: string;
+}
+
 /** 投递状态。 */
 export type ApplicationStatus =
   | 'todo'
