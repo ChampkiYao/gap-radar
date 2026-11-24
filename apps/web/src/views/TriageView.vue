@@ -196,7 +196,7 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
         <span class="muted small">最低匹配分</span>
         <el-input-number v-model="minScore" :min="0" :max="100" :step="5" />
-        <span class="muted small">最低月薪</span>
+        <span class="muted small">目标月薪（低于 80% 算降薪）</span>
         <el-input-number v-model="minSalary" :min="0" :max="100" />
         <span class="muted small">K</span>
         <el-button type="primary" :loading="loading" :disabled="!selectedAnalysisId" @click="loadTriage">
