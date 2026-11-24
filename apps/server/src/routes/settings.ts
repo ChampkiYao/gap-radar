@@ -24,6 +24,7 @@ const updateSchema = z.object({
   baseUrl: z.string().trim().min(1).max(300).optional(),
   model: z.string().trim().min(1).max(100).optional(),
   temperature: z.coerce.number().min(0).max(2).optional(),
+  greetingTemperature: z.coerce.number().min(0).max(2).optional(),
   reasoningEffort: z.enum(['', 'low', 'medium', 'high', 'max']).optional(),
   apiKey: z.union([z.string().max(300), z.literal('clear')]).optional(),
 });

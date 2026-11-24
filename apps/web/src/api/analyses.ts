@@ -52,6 +52,17 @@ export function fetchMatches(
   return get<{ items: MatchListItem[] }>(`/analyses/${id}/matches?limit=${limit}`);
 }
 
+/** 招呼语单独生成（使用设置里的招呼语温度）。 */
+export function generateGreeting(
+  analysisId: string,
+  jobId: number,
+): Promise<{ greeting: string; tokens: number; costUsd: number }> {
+  return post<{ greeting: string; tokens: number; costUsd: number }>(
+    `/analyses/${analysisId}/matches/${jobId}/greeting`,
+    {},
+  );
+}
+
 /** 单岗匹配（同步等待）。 */
 export function matchSingleJob(
   jobId: number,

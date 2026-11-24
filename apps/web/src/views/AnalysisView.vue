@@ -18,6 +18,7 @@ import {
   fetchAnalyses,
   fetchAnalysis,
   fetchMatches,
+  generateGreeting,
 } from '@/api/analyses';
 import { fetchResumes } from '@/api/resumes';
 import { fetchJobs } from '@/api/jobs';
@@ -33,6 +34,29 @@ const starting = ref(false);
 const current = ref<AnalysisDetail | null>(null);
 const items = ref<MatchListItem[]>([]);
 const selectedMatch = ref<MatchListItem | null>(null);
+const regenerating = ref(false);
+
+/** 用招呼语专用温度重新生成。 */
+async function regenerateGreeting(): Promise<void> {
+  const match = selectedMatch.value;
+  const analysis = current.value;
+  if (!match || !analysis) return;
+
+  regenerating.value = true;
+  try {
+    const result = await generateGreeting(analysis.id, match.job.id);
+    match.greeting = result.greeting;
+
+    const hit = items.value.find((item) => item.job.id === match.job.id);
+    if (hit) hit.greeting = result.greeting;
+
+    ElMessage.success(`招呼语已生成（${result.tokens} tokens）`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    regenerating.value = false;
+  }
+}
 const dialogVisible = ref(false);
 
 let timer: number | null = null;
@@ -492,9 +516,20 @@ function statusText(status: AnalysisDetail['status']): string {
         <div class="dialog-section">
           <div class="section-label">
             招呼语
-            <el-button text type="primary" size="small" @click="copyGreeting">复制</el-button>
+            <span>
+              <el-button text type="primary" size="small" @click="copyGreeting">复制</el-button>
+              <el-button
+                text
+                type="primary"
+                size="small"
+                :loading="regenerating"
+                @click="regenerateGreeting"
+              >
+                {{ selectedMatch.greeting ? '重新生成' : '生成' }}
+              </el-button>
+            </span>
           </div>
-          <p class="greeting">{{ selectedMatch.greeting || '（这次匹配没有生成招呼语）' }}</p>
+          <p class="greeting">{{ selectedMatch.greeting || '（还没有招呼语，点「生成」）' }}</p>
         </div>
 
         <div class="dialog-section">

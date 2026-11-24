@@ -12,6 +12,8 @@ import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { cancelAnalysis, createAnalysis, runAnalysis } from '../services/analysis/runner';
+import { generateGreeting } from '../services/analysis/greeting';
+import { getLlmSettings } from '../services/settings/store';
 
 export const analysesRouter: Router = Router();
 
@@ -219,6 +221,22 @@ analysesRouter.get('/analyses/:id/matches', (req, res) => {
     .all(req.params.id, limit, offset) as unknown as MatchRow[];
 
   res.json({ ok: true, data: { items: rows.map((row) => mapMatch(row, req.params.id)) } });
+});
+
+/** POST /api/analyses/:id/matches/:jobId/greeting —— 用招呼语专用温度生成/重新生成。 */
+analysesRouter.post('/analyses/:id/matches/:jobId/greeting', async (req, res) => {
+  const jobId = Number(req.params['jobId']);
+  if (!Number.isInteger(jobId) || jobId <= 0) throw badRequest('jobId 不合法');
+
+  const db = getDb();
+  const data = await generateGreeting({
+    db,
+    settings: getLlmSettings(db),
+    analysisId: String(req.params['id']),
+    jobId,
+  });
+
+  res.json({ ok: true, data });
 });
 
 /** POST /api/matches/:jobId —— 单岗匹配（同步等待结果，约 3-15 秒）。 */

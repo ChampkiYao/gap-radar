@@ -389,6 +389,8 @@ export interface LlmSettingsPublic {
   baseUrl: string;
   model: string;
   temperature: number;
+  /** 招呼语单独的温度（文案可以更自然）。 */
+  greetingTemperature: number;
   /** 推理强度；空 = 不发送该参数。 */
   reasoningEffort: '' | 'low' | 'medium' | 'high' | 'max';
   apiKeySet: boolean;

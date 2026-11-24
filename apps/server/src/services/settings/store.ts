@@ -20,6 +20,7 @@ const storedSchema = z.object({
   model: z.string().optional(),
   apiKey: z.string().optional(),
   temperature: z.number().min(0).max(2).optional(),
+  greetingTemperature: z.number().min(0).max(2).optional(),
   reasoningEffort: z.enum(['', 'low', 'medium', 'high', 'max']).optional(),
 });
 
@@ -31,6 +32,7 @@ export interface LlmSettings {
   model: string;
   apiKey: string;
   temperature: number;
+  greetingTemperature: number;
   reasoningEffort: '' | 'low' | 'medium' | 'high' | 'max';
   timeoutMs: number;
 }
@@ -63,6 +65,7 @@ export function getLlmSettings(db: Db): LlmSettings {
     model: stored.model?.trim() || env.LLM_MODEL,
     apiKey: stored.apiKey?.trim() || env.LLM_API_KEY,
     temperature: stored.temperature ?? env.LLM_TEMPERATURE,
+    greetingTemperature: stored.greetingTemperature ?? env.LLM_GREETING_TEMPERATURE,
     reasoningEffort: stored.reasoningEffort ?? env.LLM_REASONING_EFFORT,
     timeoutMs: env.LLM_TIMEOUT_MS,
   };
@@ -80,6 +83,7 @@ export function saveLlmSettings(
     baseUrl?: string;
     model?: string;
     temperature?: number;
+    greetingTemperature?: number;
     reasoningEffort?: '' | 'low' | 'medium' | 'high' | 'max';
     apiKey?: string | 'clear';
   },
@@ -90,6 +94,7 @@ export function saveLlmSettings(
   if (patch.baseUrl !== undefined) next.baseUrl = patch.baseUrl.trim();
   if (patch.model !== undefined) next.model = patch.model.trim();
   if (patch.temperature !== undefined) next.temperature = patch.temperature;
+  if (patch.greetingTemperature !== undefined) next.greetingTemperature = patch.greetingTemperature;
   if (patch.reasoningEffort !== undefined) next.reasoningEffort = patch.reasoningEffort;
 
   if (patch.apiKey === 'clear') {
@@ -116,6 +121,7 @@ export function toPublicLlmSettings(db: Db, settings: LlmSettings): PublicLlmSet
     baseUrl: settings.baseUrl,
     model: settings.model,
     temperature: settings.temperature,
+    greetingTemperature: settings.greetingTemperature,
     reasoningEffort: settings.reasoningEffort,
     apiKeySet: settings.apiKey.trim().length > 0,
     apiKeySource: hasStoredKey ? 'db' : hasEnvKey ? 'env' : 'none',

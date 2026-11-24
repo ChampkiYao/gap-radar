@@ -27,6 +27,7 @@ const form = ref({
   baseUrl: '',
   model: '',
   temperature: 0.2,
+  greetingTemperature: 0.6,
   reasoningEffort: '' as '' | 'low' | 'medium' | 'high' | 'max',
   apiKey: '',
 });
@@ -151,6 +152,7 @@ async function load(): Promise<void> {
     form.value.baseUrl = settings.baseUrl;
     form.value.model = settings.model;
     form.value.temperature = settings.temperature;
+    form.value.greetingTemperature = settings.greetingTemperature;
     form.value.reasoningEffort = settings.reasoningEffort;
 
     try {
@@ -172,6 +174,7 @@ async function save(): Promise<void> {
       baseUrl: form.value.baseUrl,
       model: form.value.model,
       temperature: form.value.temperature,
+      greetingTemperature: form.value.greetingTemperature,
       reasoningEffort: form.value.reasoningEffort,
     };
     if (form.value.apiKey.trim().length > 0) patch.apiKey = form.value.apiKey.trim();
@@ -258,8 +261,13 @@ async function runTest(): Promise<void> {
                 选项来自模型能力（当前支持 {{ effortLevels.join(' / ') }}）；不支持的服务会自动忽略后重发。
               </div>
             </el-form-item>
-            <el-form-item label="温度">
+            <el-form-item label="温度（打分）">
               <el-slider v-model="form.temperature" :min="0" :max="1" :step="0.1" show-input />
+              <div class="muted small">匹配打分用：低一点，分数才稳定</div>
+            </el-form-item>
+            <el-form-item label="温度（招呼语）">
+              <el-slider v-model="form.greetingTemperature" :min="0" :max="1" :step="0.1" show-input />
+              <div class="muted small">招呼语用：高一点，措辞更自然；只在你点「生成」时调用</div>
             </el-form-item>
             <el-form-item label="API Key">
               <el-input
