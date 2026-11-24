@@ -101,14 +101,30 @@ export async function getLoginStatus(): Promise<LoginStatus> {
   const client = await getBrowserClient();
 
   let cookies: Array<{ name: string; value: string }> = [];
+
+  // 浏览器级会话用 Storage.getCookies 最稳（Network.getCookies 需要页面级会话）
   try {
     const result = await client.send<{ cookies: Array<{ name: string; value: string }> }>(
-      'Network.getCookies',
-      { urls: ['https://www.zhipin.com/'] },
+      'Storage.getCookies',
+      {},
+      undefined,
+      4000,
     );
     cookies = result.cookies ?? [];
   } catch {
     cookies = [];
+  }
+
+  if (cookies.length === 0) {
+    try {
+      const result = await client.send<{ cookies: Array<{ name: string; value: string }> }>(
+        'Network.getCookies',
+        { urls: ['https://www.zhipin.com/'] },
+      );
+      cookies = result.cookies ?? [];
+    } catch {
+      cookies = [];
+    }
   }
 
   const page = (await listTargets()).find(
@@ -118,9 +134,13 @@ export async function getLoginStatus(): Promise<LoginStatus> {
       target.url.startsWith('https://www.zhipin.com'),
   );
 
+  // 实时 cookie 读不到（Chrome 刚启动 / Network 域未就绪）时，回退读 profile，
+  // 否则「浏览器开着」会被误判成未登录。
+  const liveLoggedIn = hasAuthCookie(cookies);
+
   return {
     browserOpen: true,
-    loggedIn: hasAuthCookie(cookies),
+    loggedIn: liveLoggedIn || readAuthCookiesFromDb(),
     finalUrl: page?.url ?? null,
     profileDir: env.CRAWL_PROFILE_DIR,
   };

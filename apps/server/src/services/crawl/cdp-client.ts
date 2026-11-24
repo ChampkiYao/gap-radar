@@ -118,11 +118,19 @@ export class CdpClient {
     method: string,
     params: Record<string, unknown> = {},
     sessionId?: string,
+    timeoutMs = 10_000,
   ): Promise<T> {
     const id = ++this.nextId;
 
     return new Promise<T>((resolve, reject) => {
+      // 页面崩溃/导航中时 CDP 可能永远不回包，必须自带超时，否则任务会挂死
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`${method} 超时（${timeoutMs}ms）`));
+      }, timeoutMs);
+
       this.pending.set(id, (message) => {
+        clearTimeout(timer);
         if (message.error) {
           reject(new Error(`${method} 失败：${message.error.message ?? 'unknown'}`));
           return;

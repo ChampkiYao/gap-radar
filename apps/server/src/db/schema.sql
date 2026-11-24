@@ -115,6 +115,10 @@ CREATE TABLE IF NOT EXISTS crawl_tasks (
   city        TEXT NOT NULL DEFAULT '深圳',
   max_pages   INTEGER NOT NULL DEFAULT 5,
   pages_done  INTEGER NOT NULL DEFAULT 0,
+  -- 当前页内的进度：前端进度条要能看到「这一页跑到第几条」
+  current_page  INTEGER NOT NULL DEFAULT 0,
+  current_index INTEGER NOT NULL DEFAULT 0,
+  current_total INTEGER NOT NULL DEFAULT 0,
   status      TEXT NOT NULL CHECK (status IN
                 ('idle','waiting_login','running','paused','done','failed','blocked')),
   fetched     INTEGER NOT NULL DEFAULT 0,

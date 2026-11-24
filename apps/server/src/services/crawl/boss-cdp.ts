@@ -83,14 +83,12 @@ async function evaluate<T>(
 }
 
 /**
- * 打开搜索页并截获 joblist。
+ * 开一个「空白页」并挂好钩子。
  *
- * 先建空白页 → 挂钩子 → 再导航，保证钩子一定在页面脚本之前生效。
+ * 整个任务复用这一个标签页：每页只做 Page.navigate。
+ * 每页新开标签会明显提高被判定为自动化的概率。
  */
-export async function openSearchPage(
-  client: CdpClient,
-  url: string,
-): Promise<SearchSession> {
+export async function createSearchSession(client: CdpClient): Promise<SearchSession> {
   const target = await client.send<{ targetId: string }>('Target.createTarget', {
     url: 'about:blank',
   });
@@ -107,18 +105,37 @@ export async function openSearchPage(
     source: CAPTURE_HOOK,
   });
 
-  await sendToPage(client, sessionId, 'Page.navigate', { url });
-
   return { targetId: target.targetId, sessionId };
 }
 
-/** 轮询等页面拿到 joblist（最多 30 秒）。 */
+/** 在已有标签页里导航并等 joblist。 */
+export async function navigateSearch(
+  client: CdpClient,
+  session: SearchSession,
+  url: string,
+): Promise<BossJobSummary[]> {
+  await sendToPage(client, session.sessionId, 'Page.navigate', { url });
+  return waitForJoblist(client, session);
+}
+
+/** 打开搜索页并截获 joblist（一次性：建页 + 导航）。 */
+export async function openSearchPage(
+  client: CdpClient,
+  url: string,
+): Promise<SearchSession> {
+  const session = await createSearchSession(client);
+  await sendToPage(client, session.sessionId, 'Page.navigate', { url });
+  return session;
+}
+
+/** 轮询等页面拿到 joblist（最多 30 秒）；中途识别登录页/安全页直接报错。 */
 export async function waitForJoblist(
   client: CdpClient,
   session: SearchSession,
   timeoutMs = 30_000,
 ): Promise<BossJobSummary[]> {
   const deadline = Date.now() + timeoutMs;
+  let lastUrl = '';
 
   while (Date.now() < deadline) {
     const text = await evaluate<string>(
@@ -137,15 +154,30 @@ export async function waitForJoblist(
       return parseSearchPayload(payload);
     }
 
+    // 页面被踢回登录页 / 安全校验页 / 空白页时，不用等满 30 秒
+    const url = await evaluate<string>(client, session.sessionId, 'location.href').catch(
+      () => null,
+    );
+
+    if (url && url !== lastUrl) {
+      lastUrl = url;
+
+      if (url.includes('/web/user/') || url.includes('passport')) {
+        throw upstreamError(`页面跳到了登录页（${url}）：登录态失效，请重新登录`);
+      }
+      if (url.includes('security.html')) {
+        throw upstreamError(`页面进入安全校验（${url}）：需要人工过验证，过完点「续爬」`);
+      }
+      if (url === 'about:blank') {
+        throw upstreamError('页面被重置为 about:blank：可能触发风控或浏览器被关闭');
+      }
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 800));
   }
 
-  const finalUrl = await evaluate<string>(client, session.sessionId, 'location.href').catch(
-    () => null,
-  );
-
   throw upstreamError(
-    `没截到职位列表（当前地址：${finalUrl ?? '未知'}）。可能是未登录、弹出验证码，或页面结构变化`,
+    `30 秒内没截到职位列表（当前地址：${lastUrl || '未知'}）。可能是未登录、验证码，或页面结构变化`,
   );
 }
 

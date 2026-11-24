@@ -199,6 +199,10 @@ export interface CrawlTask {
   city: string;
   maxPages: number;
   pagesDone: number;
+  /** 当前正在抓的页码 / 页内第几条 / 本页总数（前端算细粒度进度）。 */
+  currentPage: number;
+  currentIndex: number;
+  currentTotal: number;
   status: CrawlStatus;
   fetched: number;
   inserted: number;

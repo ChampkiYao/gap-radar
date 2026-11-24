@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -68,6 +68,9 @@ function migrate(db: Db): void {
   ensureColumn(db, 'jobs', 'archived_at', "TEXT NOT NULL DEFAULT ''");
   // 采集条件先补列，再做重建（重建 SQL 会带上这一列）
   ensureColumn(db, 'crawl_tasks', 'filters_json', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, 'crawl_tasks', 'current_page', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'crawl_tasks', 'current_index', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'crawl_tasks', 'current_total', 'INTEGER NOT NULL DEFAULT 0');
 
   // 状态枚举加过值（waiting_login），SQLite 的 CHECK 约束改不了，只能重建表
   ensureCrawlStatusConstraint(db);

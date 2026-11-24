@@ -23,12 +23,14 @@ import { env } from '../../env';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { getBrowserClient } from './cdp-client';
 import { buildSearchUrl, CrawlBlockedError } from './boss';
+import type { BossJobSummary } from './boss';
 import {
   closeSearchPage,
+  createSearchSession,
   fetchJobDetail,
-  openSearchPage,
-  waitForJoblist,
+  navigateSearch,
 } from './boss-cdp';
+import type { SearchSession } from './boss-cdp';
 import { getLoginStatus } from './session';
 import { saveBossJob } from './saver';
 
@@ -38,6 +40,9 @@ interface CrawlTaskRow {
   city: string;
   max_pages: number;
   pages_done: number;
+  current_page: number;
+  current_index: number;
+  current_total: number;
   status: string;
   fetched: number;
   inserted: number;
@@ -70,6 +75,9 @@ function mapTask(row: CrawlTaskRow): CrawlTask {
     city: row.city,
     maxPages: row.max_pages,
     pagesDone: row.pages_done,
+    currentPage: row.current_page,
+    currentIndex: row.current_index,
+    currentTotal: row.current_total,
     status: toStatus(row.status),
     fetched: row.fetched,
     inserted: row.inserted,
@@ -227,36 +235,75 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
   let failed = task.failed;
   let pagesDone = task.pagesDone;
   const progress = db.prepare(
-    `update crawl_tasks set fetched = ?, inserted = ?, failed = ?, pages_done = ?, cursor_json = ?, updated_at = ?
+    `update crawl_tasks set
+       fetched = ?, inserted = ?, failed = ?, pages_done = ?,
+       current_page = ?, current_index = ?, current_total = ?,
+       cursor_json = ?, updated_at = ?
      where id = ?`,
   );
 
+  /** 落一次进度：页号 + 页内第几条 / 本页总数。 */
+  const saveProgress = (page: number, index: number, total: number): void => {
+    progress.run(
+      fetched,
+      inserted,
+      failed,
+      pagesDone,
+      page,
+      index,
+      total,
+      JSON.stringify({ page }),
+      new Date().toISOString(),
+      taskId,
+    );
+  };
+
+  let session: SearchSession | null = null;
+
   try {
+    // 整个任务复用一个标签页：每页新开标签更容易被判定为自动化
+    session = await createSearchSession(client);
+
     for (let pageNo = pagesDone + 1; pageNo <= task.maxPages; pageNo += 1) {
       if (!isRunning(db, taskId)) {
         addLog(db, taskId, 'warn', '已停止（状态不是 running）');
         return;
       }
 
+      const url = buildSearchUrl(task.keyword, task.city, pageNo, task.filters);
       addLog(db, taskId, 'info', `第 ${pageNo} 页：打开搜索页并等待接口…`);
-      const session = await openSearchPage(
-        client,
-        buildSearchUrl(task.keyword, task.city, pageNo, task.filters),
-      );
 
+      let jobs: BossJobSummary[];
       try {
-        const jobs = await waitForJoblist(client, session);
+        jobs = await navigateSearch(client, session, url);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        // 页面被重置为空白时，重开一次标签页再试（换新会话，旧页已不可用）
+        if (!message.includes('about:blank')) throw error;
+
+        addLog(db, taskId, 'warn', '页面被重置为空白，重开标签页并重试一次…');
+        await closeSearchPage(client, session);
+        await sleep(6000);
+        session = await createSearchSession(client);
+        jobs = await navigateSearch(client, session, url);
+      }
+
+      saveProgress(pageNo, 0, jobs.length);
 
       if (jobs.length === 0) {
         addLog(db, taskId, 'warn', `第 ${pageNo} 页没有职位，可能已到末页或需要登录`);
         pagesDone = pageNo;
-        progress.run(fetched, inserted, failed, pagesDone, JSON.stringify({ page: pageNo }), new Date().toISOString(), taskId);
+        saveProgress(pageNo, 0, 0);
         break;
       }
 
       addLog(db, taskId, 'info', `第 ${pageNo} 页拿到 ${jobs.length} 个岗位，开始补 JD…`);
 
-      for (const job of jobs) {
+      for (let index = 0; index < jobs.length; index += 1) {
+        const job = jobs[index];
+        if (!job) continue;
+
         if (!isRunning(db, taskId)) {
           addLog(db, taskId, 'warn', '已停止（状态不是 running）');
           return;
@@ -265,7 +312,15 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
         await sleep(randomBetween(env.CRAWL_DETAIL_DELAY_MIN_MS, env.CRAWL_DETAIL_DELAY_MAX_MS));
 
         try {
-          const jd = await fetchJobDetail(client, session, job);
+          let jd = '';
+          try {
+            jd = await fetchJobDetail(client, session, job);
+          } catch {
+            // 详情请求偶尔撞上页面内跳转，隔一秒重试一次
+            await sleep(1000);
+            jd = await fetchJobDetail(client, session, job);
+          }
+
           const result = saveBossJob(db, job, jd);
           fetched += 1;
           if (result === 'inserted') inserted += 1;
@@ -279,15 +334,12 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
           );
         }
 
-        progress.run(fetched, inserted, failed, pagesDone, JSON.stringify({ page: pageNo }), new Date().toISOString(), taskId);
+        saveProgress(pageNo, index + 1, jobs.length);
       }
 
       pagesDone = pageNo;
-      progress.run(fetched, inserted, failed, pagesDone, JSON.stringify({ page: pageNo }), new Date().toISOString(), taskId);
+      saveProgress(pageNo, jobs.length, jobs.length);
       addLog(db, taskId, 'info', `第 ${pageNo} 页完成（累计 ${inserted} 新增 / ${fetched} 抓取）`);
-      } finally {
-        await closeSearchPage(client, session);
-      }
 
       if (pageNo < task.maxPages) {
         await sleep(randomBetween(env.CRAWL_PAGE_DELAY_MIN_MS, env.CRAWL_PAGE_DELAY_MAX_MS));
@@ -305,6 +357,8 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
       setStatus(db, taskId, 'failed', message);
       addLog(db, taskId, 'error', `任务失败：${message}`);
     }
+  } finally {
+    if (session) await closeSearchPage(client, session);
   }
 }
 

@@ -62,6 +62,17 @@ let lastLogId = 0;
 
 const running = computed(() => task.value?.status === 'running');
 
+/** 细粒度进度：整页完成 + 当前页内条数，避免一页跑两分钟进度条不动。 */
+const crawlPercent = computed(() => {
+  const current = task.value;
+  if (!current) return 0;
+
+  const fraction =
+    current.currentTotal > 0 ? current.currentIndex / current.currentTotal : 0;
+  const percent = ((current.pagesDone + fraction) / current.maxPages) * 100;
+  return Math.min(100, Math.round(percent));
+});
+
 onMounted(async () => {
   await loadSession();
 
@@ -430,13 +441,16 @@ function filterSummary(filters: CrawlFilters): string {
           </template>
 
           <el-progress
-            :percentage="Math.round((task.pagesDone / task.maxPages) * 100)"
+            :percentage="crawlPercent"
             :stroke-width="8"
             :status="task.status === 'done' ? 'success' : undefined"
           />
 
           <div class="stats">
             <span>页数 <b class="mono-num">{{ task.pagesDone }}/{{ task.maxPages }}</b></span>
+            <span v-if="task.currentTotal > 0">
+              第 {{ task.currentPage }} 页 <b class="mono-num">{{ task.currentIndex }}/{{ task.currentTotal }}</b>
+            </span>
             <span>抓取 <b class="mono-num">{{ task.fetched }}</b></span>
             <span>新增 <b class="mono-num">{{ task.inserted }}</b></span>
             <span>失败 <b class="mono-num">{{ task.failed }}</b></span>
