@@ -22,15 +22,8 @@ import type { Db } from '../../db/client';
 import { env } from '../../env';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { getBrowserClient } from './cdp-client';
-import { buildSearchUrl, CrawlBlockedError } from './boss';
-import type { BossJobSummary } from './boss';
-import {
-  closeSearchPage,
-  createSearchSession,
-  fetchJobDetail,
-  navigateSearch,
-} from './boss-cdp';
-import type { SearchSession } from './boss-cdp';
+import { CrawlBlockedError } from './boss';
+import { fetchJobDetailApi, fetchSearchPageApi, loadBossSession } from './api';
 import { getLoginStatus } from './session';
 import { saveBossJob } from './saver';
 
@@ -228,6 +221,7 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
 
   addLog(db, taskId, 'info', '连接采集浏览器（裸 CDP）…');
   const client = await getBrowserClient();
+  const bossSession = await loadBossSession(client);
   setStatus(db, taskId, 'running');
 
   let fetched = task.fetched;
@@ -258,36 +252,20 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
     );
   };
 
-  let session: SearchSession | null = null;
-
   try {
-    // 整个任务复用一个标签页：每页新开标签更容易被判定为自动化
-    session = await createSearchSession(client);
-
     for (let pageNo = pagesDone + 1; pageNo <= task.maxPages; pageNo += 1) {
       if (!isRunning(db, taskId)) {
         addLog(db, taskId, 'warn', '已停止（状态不是 running）');
         return;
       }
 
-      const url = buildSearchUrl(task.keyword, task.city, pageNo, task.filters);
-      addLog(db, taskId, 'info', `第 ${pageNo} 页：打开搜索页并等待接口…`);
-
-      let jobs: BossJobSummary[];
-      try {
-        jobs = await navigateSearch(client, session, url);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-
-        // 页面被重置为空白时，重开一次标签页再试（换新会话，旧页已不可用）
-        if (!message.includes('about:blank')) throw error;
-
-        addLog(db, taskId, 'warn', '页面被重置为空白，重开标签页并重试一次…');
-        await closeSearchPage(client, session);
-        await sleep(6000);
-        session = await createSearchSession(client);
-        jobs = await navigateSearch(client, session, url);
-      }
+      addLog(db, taskId, 'info', `第 ${pageNo} 页：调接口拿职位列表…`);
+      const jobs = await fetchSearchPageApi(bossSession, {
+        keyword: task.keyword,
+        city: task.city,
+        page: pageNo,
+        filters: task.filters,
+      });
 
       saveProgress(pageNo, 0, jobs.length);
 
@@ -314,11 +292,11 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
         try {
           let jd = '';
           try {
-            jd = await fetchJobDetail(client, session, job);
+            jd = await fetchJobDetailApi(bossSession, job);
           } catch {
-            // 详情请求偶尔撞上页面内跳转，隔一秒重试一次
+            // 详情偶发失败，隔一秒重试一次
             await sleep(1000);
-            jd = await fetchJobDetail(client, session, job);
+            jd = await fetchJobDetailApi(bossSession, job);
           }
 
           const result = saveBossJob(db, job, jd);
@@ -357,8 +335,6 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
       setStatus(db, taskId, 'failed', message);
       addLog(db, taskId, 'error', `任务失败：${message}`);
     }
-  } finally {
-    if (session) await closeSearchPage(client, session);
   }
 }
 

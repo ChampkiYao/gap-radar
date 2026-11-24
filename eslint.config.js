@@ -9,6 +9,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/node_modules/**',
       'data/**',
+      'apps/server/src/services/crawl/assets/**',
       'apps/web/public/mockServiceWorker.js',
     ],
   },
