@@ -95,11 +95,21 @@ const crawlPercent = computed(() => {  const current = task.value;
   return Math.min(100, Math.round(percent));
 });
 
+/** 全库采集汇总：不按任务、不按批次。 */
+const history = ref<Awaited<ReturnType<typeof fetchCrawlTasks>>>([]);
+const summary = computed(() => {
+  const fetched = history.value.reduce((sum, item) => sum + item.fetched, 0);
+  const inserted = history.value.reduce((sum, item) => sum + item.inserted, 0);
+  const running = history.value.filter((item) => item.status === 'running').length;
+  return { count: history.value.length, fetched, inserted, running };
+});
+
 onMounted(async () => {
   await loadSession();
 
   try {
     const list = await fetchCrawlTasks();
+    history.value = list;
     const latest = list[0];
     if (latest) {
       task.value = latest;
@@ -526,7 +536,17 @@ function filterSummary(filters: CrawlFilters): string {
       </el-col>
 
       <el-col :span="16">
-        <el-card v-if="task" shadow="never" class="task-card">
+        <el-card shadow="never" class="summary-card">
+      <div class="summary-row">
+        <span>累计任务 <b class="mono-num">{{ summary.count }}</b></span>
+        <span>累计抓取 <b class="mono-num">{{ summary.fetched }}</b></span>
+        <span>累计新增 <b class="mono-num">{{ summary.inserted }}</b></span>
+        <span>正在跑 <b class="mono-num">{{ summary.running }}</b></span>
+        <span class="muted small">这是所有任务的合计，不按批次</span>
+      </div>
+    </el-card>
+
+    <el-card v-if="task" shadow="never" class="task-card">
           <template #header>
             <div class="task-head">
               <span>
@@ -644,6 +664,18 @@ function filterSummary(filters: CrawlFilters): string {
 
 .session-card {
   margin-bottom: 12px;
+}
+
+.summary-card {
+  margin-bottom: 12px;
+}
+
+.summary-row {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: 14px;
 }
 
 .session-tags {

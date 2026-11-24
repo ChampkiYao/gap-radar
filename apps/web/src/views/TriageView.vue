@@ -208,6 +208,7 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
       <div class="controls">
         <el-select v-model="selectedAnalysisId" placeholder="选择匹配批次" class="w-320" @change="loadTriage">
+          <el-option label="全部批次（合并，每岗取最高分）" value="all" />
           <el-option
             v-for="item in analyses"
             :key="item.id"

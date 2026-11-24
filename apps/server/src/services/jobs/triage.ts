@@ -161,26 +161,11 @@ function parseExperienceScore(raw: string): number | undefined {
  * 生成整理结果。
  *
  * @returns 批次不存在返回 null（由路由转 404）。
- */export function buildTriage(
-  db: Db,
+ */function buildFromRows(
   analysisId: string,
+  rows: MatchRow[],
   options: TriageOptions,
-): TriageResult | null {
-  const analysis = db.prepare('select id from analysis where id = ?').get(analysisId) as
-    | { id: string }
-    | undefined;
-  if (!analysis) return null;
-
-  const rows = db
-    .prepare(
-      `select m.job_id, m.score, m.sub_scores_json, m.missing_skills_json,
-              j.title, j.company, j.salary_text, j.salary_max
-       from matches m join jobs j on j.id = m.job_id
-       where m.analysis_id = ? and j.archived_at = ''
-       order by m.score desc`,
-    )
-    .all(analysisId) as unknown as MatchRow[];
-
+): TriageResult {
   const buckets: Record<TriageBucketName, TriageJob[]> = {
     recommended: [],
     transferable: [],
@@ -236,4 +221,55 @@ function parseExperienceScore(raw: string): number | undefined {
     counts,
     archiveCandidateIds,
   };
+}
+
+export function buildTriage(
+  db: Db,
+  analysisId: string,
+  options: TriageOptions,
+): TriageResult | null {
+  const analysis = db.prepare('select id from analysis where id = ?').get(analysisId) as
+    | { id: string }
+    | undefined;
+  if (!analysis) return null;
+
+  const rows = db
+    .prepare(
+      `select m.job_id, m.score, m.sub_scores_json, m.missing_skills_json,
+              j.title, j.company, j.salary_text, j.salary_max
+       from matches m join jobs j on j.id = m.job_id
+       where m.analysis_id = ? and j.archived_at = ''
+       order by m.score desc`,
+    )
+    .all(analysisId) as unknown as MatchRow[];
+
+  return buildFromRows(analysisId, rows, options);
+}
+
+/**
+ * 全库合并整理：每个岗位取历史最高分的那次匹配。
+ *
+ * 用于「不想按批次看，只想看现在整个库该怎么处理」。
+ */
+export function buildTriageAll(db: Db, options: TriageOptions): TriageResult {
+  const rows = db
+    .prepare(
+      `select m.job_id, m.score, m.sub_scores_json, m.missing_skills_json,
+              j.title, j.company, j.salary_text, j.salary_max
+       from matches m join jobs j on j.id = m.job_id
+       where j.archived_at = ''
+         and m.score = (select max(m2.score) from matches m2 where m2.job_id = m.job_id)
+       order by m.score desc`,
+    )
+    .all() as unknown as MatchRow[];
+
+  // 同一岗位可能在不同批次拿到同分：按 job_id 去重，只留一条
+  const seen = new Set<number>();
+  const unique = rows.filter((row) => {
+    if (seen.has(row.job_id)) return false;
+    seen.add(row.job_id);
+    return true;
+  });
+
+  return buildFromRows('all', unique, options);
 }

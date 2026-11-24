@@ -47,6 +47,8 @@ export interface AggregateOptions {
   costUsd: number;
   /** 技能名（normalize 后）→ 学习成本；缺的按默认 2 处理。 */
   learnCosts: ReadonlyMap<string, LearnCost>;
+  /** 全局合并时混了不同方向，薪资溢价没有可比基准，置空。 */
+  ignoreSalaryLift?: boolean;
 }
 
 /** 报告正文（不含 id / 时间 / 算法版本等存储字段）。 */
@@ -65,6 +67,12 @@ interface Bucket {
 const FULL_CONFIDENCE_COUNT = 5;
 
 const DEFAULT_COST: LearnCost = 2;
+
+/** JD 抽取残留的短语噪声：不是技能词，统计进去会污染缺口排名。 */
+function isNoiseSkill(skill: string): boolean {
+  if (skill.length > 16) return true;
+  return /(经验|专业|优先|熟悉|了解|具备|要求|能力|教学|招生|教育)/.test(skill);
+}
 
 /**
  * 生成报告。
@@ -93,6 +101,7 @@ export function buildGapPayload(
     for (const raw of match.missingSkills) {
       const canonical = canonicalizeSkill(raw);
       if (!canonical) continue;
+      if (isNoiseSkill(canonical.display)) continue;
 
       const key = skillKey(canonical.display);
       const bucket = buckets.get(key) ?? {
@@ -123,7 +132,7 @@ export function buildGapPayload(
     const rate = matchedCount > 0 ? bucket.count / matchedCount : 0;
     const avgSalaryMax = bucket.salaryCount > 0 ? bucket.salarySum / bucket.salaryCount : null;
     const salaryLift =
-      avgSalaryMax !== null && overallAvgSalary !== null && overallAvgSalary > 0
+      !options.ignoreSalaryLift && avgSalaryMax !== null && overallAvgSalary !== null && overallAvgSalary > 0
         ? avgSalaryMax / overallAvgSalary
         : null;
 

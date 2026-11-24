@@ -9,7 +9,7 @@ import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import type { AnalysisDetail, GapReport, SkillGap, SalaryBucket } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
-import { downloadGapMarkdown, fetchGap, generateGap } from '@/api/gap';
+import { downloadGapMarkdown, fetchGap, fetchGlobalGap, generateGap } from '@/api/gap';
 import { fetchSalaryDistribution } from '@/api/stats';
 import EChart from '@/components/EChart.vue';
 import type { EChartsOption } from 'echarts';
@@ -97,7 +97,7 @@ async function loadReport(analysisId: string): Promise<void> {
   loading.value = true;
   report.value = null;
   try {
-    report.value = await fetchGap(analysisId);
+    report.value = analysisId === 'all' ? await fetchGlobalGap() : await fetchGap(analysisId);
   } catch {
     // 还没生成过：保持空状态，等用户点按钮
     report.value = null;
@@ -119,7 +119,10 @@ async function generate(): Promise<void> {
 
   generating.value = true;
   try {
-    report.value = await generateGap(selectedId.value);
+    report.value =
+      selectedId.value === 'all'
+        ? await fetchGlobalGap()
+        : await generateGap(selectedId.value);
     ElMessage.success(`报告已生成：${report.value.gaps.length} 个缺口`);
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '生成失败');
@@ -130,6 +133,11 @@ async function generate(): Promise<void> {
 
 async function exportMarkdown(): Promise<void> {
   if (!report.value) return;
+
+  if (report.value.id === 0) {
+    ElMessage.warning('合并报告是实时计算的，暂不支持导出；选具体批次可导出');
+    return;
+  }
 
   try {
     const text = await downloadGapMarkdown(report.value.id);
@@ -175,6 +183,7 @@ function percent(rate: number): string {
           class="w-320"
           @update:model-value="(value: string) => onSelect(value)"
         >
+          <el-option label="全部批次（合并，每岗取最高分）" value="all" />
           <el-option
             v-for="item in analyses"
             :key="item.id"
@@ -183,7 +192,7 @@ function percent(rate: number): string {
           />
         </el-select>
         <el-button type="primary" :loading="generating" :disabled="!selectedId" @click="generate">
-          {{ report ? '重新生成' : '生成报告' }}
+          {{ selectedId === 'all' ? '刷新合并报告' : report ? '重新生成' : '生成报告' }}
         </el-button>
         <el-button v-if="report" @click="exportMarkdown">导出 Markdown</el-button>
       </div>

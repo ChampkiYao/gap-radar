@@ -15,7 +15,7 @@ import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
 import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
-import { buildTriage } from '../services/jobs/triage';
+import { buildTriage, buildTriageAll } from '../services/jobs/triage';
 
 export const jobsRouter: Router = Router();
 
@@ -44,10 +44,16 @@ jobsRouter.get('/jobs/triage', (req, res) => {
   const parsed = triageQuerySchema.safeParse(req.query);
   if (!parsed.success) throw badRequest('参数不合法：需要 analysisId', parsed.error.issues);
 
-  const result = buildTriage(getDb(), parsed.data.analysisId, {
-    minScore: parsed.data.minScore,
-    minSalary: parsed.data.minSalary,
-  });
+  const result =
+    parsed.data.analysisId === 'all'
+      ? buildTriageAll(getDb(), {
+          minScore: parsed.data.minScore,
+          minSalary: parsed.data.minSalary,
+        })
+      : buildTriage(getDb(), parsed.data.analysisId, {
+          minScore: parsed.data.minScore,
+          minSalary: parsed.data.minSalary,
+        });
 
   if (!result) throw notFound(`批次 ${parsed.data.analysisId} 不存在`);
   res.json({ ok: true, data: result });

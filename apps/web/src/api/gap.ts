@@ -15,6 +15,11 @@ export function fetchGap(analysisId: string): Promise<GapReport> {
   return get<GapReport>(`/analyses/${analysisId}/gap`);
 }
 
+/** 全库合并报告（每个岗位取最高分，不落库）。 */
+export function fetchGlobalGap(): Promise<GapReport> {
+  return get<GapReport>('/gap/global');
+}
+
 /** 下载 Markdown 文本（前端自己触发下载，避免 window.open 被拦截）。 */
 export async function downloadGapMarkdown(reportId: number): Promise<string> {
   const response = await fetch(`/api/gap-reports/${reportId}.md`);
