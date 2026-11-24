@@ -350,6 +350,34 @@ export interface CareerPath {
   resumeName: string;
 }
 
+/** 薪资基准。 */
+export interface SalaryBenchmark {
+  keyword: string;
+  city: string;
+  count: number;
+  p25: number | null;
+  p50: number | null;
+  p75: number | null;
+  buckets: Array<{ label: string; count: number }>;
+  /** 匹配分档对应的平均薪资。 */
+  scoreBands: Array<{ band: string; avgSalary: number | null; count: number }>;
+}
+
+/** 面试复盘记录。 */
+export interface InterviewNote {
+  id: number;
+  jobId: number | null;
+  company: string;
+  role: string;
+  round: string;
+  interviewedAt: string;
+  questions: string[];
+  notes: string;
+  result: 'pending' | 'pass' | 'fail';
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** 投递状态。 */
 export type ApplicationStatus =
   | 'todo'

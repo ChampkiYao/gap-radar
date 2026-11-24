@@ -189,3 +189,19 @@ CREATE TABLE IF NOT EXISTS applications (
   updated_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_applications_status ON applications (status, updated_at DESC);
+
+-- 面试复盘：每场面试一条，问题与复盘都留着
+CREATE TABLE IF NOT EXISTS interview_notes (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id         INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+  company        TEXT NOT NULL DEFAULT '',
+  role           TEXT NOT NULL DEFAULT '',
+  round          TEXT NOT NULL DEFAULT '',
+  interviewed_at TEXT NOT NULL DEFAULT '',
+  questions_json TEXT NOT NULL DEFAULT '[]',
+  notes          TEXT NOT NULL DEFAULT '',
+  result         TEXT NOT NULL DEFAULT 'pending' CHECK (result IN ('pending','pass','fail')),
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_interview_notes_time ON interview_notes (interviewed_at DESC, id DESC);
