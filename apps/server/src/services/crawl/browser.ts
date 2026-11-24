@@ -40,3 +40,8 @@ export async function closeBrowserContext(): Promise<void> {
 export function hasBrowserContext(): boolean {
   return context !== null;
 }
+
+/** 拿已存在的 context（不启动）；登录状态检查用。 */
+export function existingContext(): BrowserContext | null {
+  return context;
+}

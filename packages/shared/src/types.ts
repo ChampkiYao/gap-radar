@@ -218,6 +218,15 @@ export interface CrawlLog {
   at: string;
 }
 
+/** BOSS 登录状态。 */
+export interface CrawlLoginStatus {
+  browserOpen: boolean;
+  loggedIn: boolean;
+  /** 窗口开着时的当前地址。 */
+  finalUrl: string | null;
+  profileDir: string;
+}
+
 /** API 成功响应壳。 */
 export interface ApiOk<T> {
   ok: true;

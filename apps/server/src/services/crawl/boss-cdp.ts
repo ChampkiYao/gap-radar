@@ -1,0 +1,206 @@
+/**
+ * 采集的 CDP 实现：导航、截获 joblist、补详情。
+ *
+ * 思路和 jobpilot 一致：不解析 DOM，也不让 Playwright 接管浏览器；
+ * 用裸 CDP 开页面 + 注入一段 fetch/XHR 钩子，把页面自己发的接口数据捞出来。
+ */
+
+import { z } from 'zod';
+import { upstreamError } from '../../lib/errors';
+import type { CdpClient } from './cdp-client';
+import { parseSearchPayload } from './boss';
+import type { BossJobSummary } from './boss';
+
+/** 截获脚本：挂在页面脚本之前，抓 joblist 的响应。 */
+const CAPTURE_HOOK = `(() => {
+  const store = (data) => { try { window.__gapJoblist = data; } catch (e) {} };
+  if (!window.fetch) return;
+  const origFetch = window.fetch;
+  window.fetch = async function (...args) {
+    const res = await origFetch.apply(this, args);
+    try {
+      const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      if (url.includes('/wapi/zpgeek/search/joblist.json')) {
+        res.clone().json().then(store).catch(() => {});
+      }
+    } catch (e) {}
+    return res;
+  };
+  const OrigXHR = window.XMLHttpRequest;
+  if (!OrigXHR) return;
+  const open = OrigXHR.prototype.open;
+  const send = OrigXHR.prototype.send;
+  OrigXHR.prototype.open = function (method, url, ...rest) {
+    this.__gapUrl = url;
+    return open.call(this, method, url, ...rest);
+  };
+  OrigXHR.prototype.send = function (...args) {
+    this.addEventListener('load', () => {
+      try {
+        if (String(this.__gapUrl || '').includes('/wapi/zpgeek/search/joblist.json')) {
+          store(JSON.parse(this.responseText));
+        }
+      } catch (e) {}
+    });
+    return send.apply(this, args);
+  };
+})();`;
+
+/** 一个页面会话。 */
+export interface SearchSession {
+  targetId: string;
+  sessionId: string;
+}
+
+/** 发一条页面级命令。 */
+function sendToPage<T>(
+  client: CdpClient,
+  sessionId: string,
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  return client.send<T>(method, params, sessionId);
+}
+
+/** 在页面里执行表达式并取值。 */
+async function evaluate<T>(
+  client: CdpClient,
+  sessionId: string,
+  expression: string,
+  awaitPromise = false,
+): Promise<T | null> {
+  const result = await sendToPage<{
+    result?: { value?: T; description?: string };
+    exceptionDetails?: { text?: string };
+  }>(client, sessionId, 'Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise,
+  });
+
+  if (result.exceptionDetails) return null;
+  return result.result?.value ?? null;
+}
+
+/**
+ * 打开搜索页并截获 joblist。
+ *
+ * 先建空白页 → 挂钩子 → 再导航，保证钩子一定在页面脚本之前生效。
+ */
+export async function openSearchPage(
+  client: CdpClient,
+  url: string,
+): Promise<SearchSession> {
+  const target = await client.send<{ targetId: string }>('Target.createTarget', {
+    url: 'about:blank',
+  });
+  const attached = await client.send<{ sessionId: string }>('Target.attachToTarget', {
+    targetId: target.targetId,
+    flatten: true,
+  });
+
+  const sessionId = attached.sessionId;
+
+  await sendToPage(client, sessionId, 'Page.enable');
+  await sendToPage(client, sessionId, 'Runtime.enable');
+  await sendToPage(client, sessionId, 'Page.addScriptToEvaluateOnNewDocument', {
+    source: CAPTURE_HOOK,
+  });
+
+  await sendToPage(client, sessionId, 'Page.navigate', { url });
+
+  return { targetId: target.targetId, sessionId };
+}
+
+/** 轮询等页面拿到 joblist（最多 30 秒）。 */
+export async function waitForJoblist(
+  client: CdpClient,
+  session: SearchSession,
+  timeoutMs = 30_000,
+): Promise<BossJobSummary[]> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const text = await evaluate<string>(
+      client,
+      session.sessionId,
+      'window.__gapJoblist ? JSON.stringify(window.__gapJoblist) : ""',
+    ).catch(() => null);
+
+    if (text && text.length > 2) {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        throw upstreamError('joblist 截获到的不是合法 JSON');
+      }
+      return parseSearchPayload(payload);
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  }
+
+  const finalUrl = await evaluate<string>(client, session.sessionId, 'location.href').catch(
+    () => null,
+  );
+
+  throw upstreamError(
+    `没截到职位列表（当前地址：${finalUrl ?? '未知'}）。可能是未登录、弹出验证码，或页面结构变化`,
+  );
+}
+
+/** 详情响应只取 JD 正文。 */
+const detailSchema = z.object({
+  code: z.number().optional(),
+  zpData: z
+    .object({
+      jobInfo: z
+        .object({
+          jobDescription: z.string().optional(),
+          jobDesc: z.string().optional(),
+          postDescription: z.string().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+/** 在页面上下文里请求详情接口拿 JD。 */
+export async function fetchJobDetail(
+  client: CdpClient,
+  session: SearchSession,
+  job: BossJobSummary,
+): Promise<string> {
+  if (!job.securityId) return '';
+
+  const expression = `(async () => {
+    try {
+      const url = '/wapi/zpgeek/job/detail.json?securityId=' + encodeURIComponent(${JSON.stringify(job.securityId)}) + '&lid=' + encodeURIComponent(${JSON.stringify(job.lid)});
+      const res = await fetch(url, { headers: { accept: 'application/json' } });
+      return await res.text();
+    } catch (e) { return ''; }
+  })()`;
+
+  const text = await evaluate<string>(client, session.sessionId, expression, true);
+  if (!text) return '';
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return '';
+  }
+
+  const parsed = detailSchema.safeParse(payload);
+  if (!parsed.success) return '';
+
+  const info = parsed.data.zpData?.jobInfo;
+  return info?.jobDescription ?? info?.jobDesc ?? info?.postDescription ?? '';
+}
+
+/** 关掉页面。 */
+export async function closeSearchPage(client: CdpClient, session: SearchSession): Promise<void> {
+  await client
+    .send('Target.closeTarget', { targetId: session.targetId })
+    .catch(() => undefined);
+}

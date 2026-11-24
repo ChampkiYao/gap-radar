@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { closeBrowserContext } from '../services/crawl/browser';
+import { getLoginStatus, logoutCrawlSession, openLoginPage, verifyLogin } from '../services/crawl/session';
 import {
   createCrawlTask,
   getCrawlTask,
@@ -62,6 +63,27 @@ crawlRouter.get('/crawl/tasks', (_req, res) => {
 crawlRouter.post('/crawl/browser/close', async (_req, res) => {
   await closeBrowserContext();
   res.json({ ok: true, data: { closed: true } });
+});
+
+/** GET /api/crawl/session —— 登录状态（不启动浏览器）。 */
+crawlRouter.get('/crawl/session', async (_req, res) => {
+  res.json({ ok: true, data: await getLoginStatus() });
+});
+
+/** POST /api/crawl/session/open —— 打开登录窗口并导航到登录页。 */
+crawlRouter.post('/crawl/session/open', async (_req, res) => {
+  const status = await openLoginPage();
+  res.json({ ok: true, data: status });
+});
+
+/** POST /api/crawl/session/verify —— 确认登录（读实时 cookie）。 */
+crawlRouter.post('/crawl/session/verify', async (_req, res) => {
+  res.json({ ok: true, data: await verifyLogin() });
+});
+
+/** POST /api/crawl/session/logout —— 关浏览器并清空本地 profile。 */
+crawlRouter.post('/crawl/session/logout', async (_req, res) => {
+  res.json({ ok: true, data: await logoutCrawlSession() });
 });
 
 /** GET /api/crawl/tasks/:id */

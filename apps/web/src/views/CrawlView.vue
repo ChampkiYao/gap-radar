@@ -6,8 +6,8 @@
  * 登录态存在 data/pw-profile，之后不用再登。
  */
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
-import { ElMessage } from 'element-plus';
-import type { CrawlFilters, CrawlLog, CrawlTask } from '@gap/shared';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import type { CrawlFilters, CrawlLoginStatus, CrawlLog, CrawlTask } from '@gap/shared';
 import {
   BOSS_DEGREES,
   BOSS_EXPERIENCES,
@@ -20,10 +20,14 @@ import {
   closeCrawlBrowser,
   createCrawlTask,
   fetchCrawlLogs,
+  fetchCrawlSession,
   fetchCrawlTask,
   fetchCrawlTasks,
+  logoutCrawlSession,
+  openCrawlLogin,
   pauseCrawlTask,
   resumeCrawlTask,
+  verifyCrawlLogin,
 } from '@/api/crawl';
 
 const CITIES = ['深圳', '广州', '上海', '北京', '杭州', '成都', '武汉', '南京', '西安', '苏州'];
@@ -48,12 +52,19 @@ const starting = ref(false);
 const logBox = ref<HTMLElement | null>(null);
 const activeFilters = ref<string[]>(['filters']);
 
+/** 登录状态。 */
+const session = ref<CrawlLoginStatus | null>(null);
+const sessionLoading = ref(false);
+const openingLogin = ref(false);
+
 let timer: number | null = null;
 let lastLogId = 0;
 
 const running = computed(() => task.value?.status === 'running');
 
 onMounted(async () => {
+  await loadSession();
+
   try {
     const list = await fetchCrawlTasks();
     const latest = list[0];
@@ -66,6 +77,71 @@ onMounted(async () => {
     // 首次使用没有历史任务，忽略
   }
 });
+
+/** 刷新登录状态。 */
+async function loadSession(): Promise<void> {
+  sessionLoading.value = true;
+  try {
+    session.value = await fetchCrawlSession();
+  } catch {
+    session.value = null;
+  } finally {
+    sessionLoading.value = false;
+  }
+}
+
+/** 打开登录窗口（后端会导航到登录页，并返回最终地址）。 */
+async function openLogin(): Promise<void> {
+  openingLogin.value = true;
+  try {
+    session.value = await openCrawlLogin();
+    ElMessage.success(
+      session.value.loggedIn ? '已检测到登录态' : '窗口已打开，请在里面扫码或短信登录',
+    );
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '打开失败');
+  } finally {
+    openingLogin.value = false;
+  }
+}
+
+/** 扫码后点这里确认。 */
+async function confirmLogin(): Promise<void> {
+  sessionLoading.value = true;
+  try {
+    session.value = await verifyCrawlLogin();
+    if (session.value.loggedIn) {
+      ElMessage.success('已登录，可以开始采集');
+    } else {
+      ElMessage.warning('还没检测到登录态：请先在窗口里完成扫码');
+    }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '检测失败');
+  } finally {
+    sessionLoading.value = false;
+  }
+}
+
+/** 退出登录：关窗口 + 清 profile。 */
+async function logout(): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '会关闭采集窗口并清空本地登录态，下次采集需要重新扫码。',
+      '退出登录',
+      { type: 'warning', confirmButtonText: '退出', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+
+  try {
+    await logoutCrawlSession();
+    await loadSession();
+    ElMessage.success('已退出登录');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '退出失败');
+  }
+}
 
 onUnmounted(stopPolling);
 
@@ -219,6 +295,37 @@ function filterSummary(filters: CrawlFilters): string {
       <h1 class="page-title">采集</h1>
       <el-tag type="info" effect="plain">只读 · 限速 · 可暂停</el-tag>
     </header>
+
+    <el-card shadow="never" class="session-card">
+      <template #header>
+        <div class="task-head">
+          <span>BOSS 登录</span>
+          <div class="session-tags">
+            <el-tag :type="session?.loggedIn ? 'success' : 'info'" effect="plain">
+              {{ session?.loggedIn ? '已登录' : '未登录' }}
+            </el-tag>
+            <el-tag v-if="session?.browserOpen" type="warning" effect="plain">窗口已开</el-tag>
+          </div>
+        </div>
+      </template>
+
+      <div class="session-row">
+        <span class="muted small">
+          采集器使用独立 Chrome（裸 CDP，不挂 Playwright），登录一次即可；登录态存在 data/pw-profile。
+          扫码后点「我已完成登录」。
+        </span>
+        <div class="session-actions">
+          <el-button type="primary" :loading="openingLogin" @click="openLogin">打开登录窗口</el-button>
+          <el-button :loading="sessionLoading" @click="confirmLogin">我已完成登录</el-button>
+          <el-button :loading="sessionLoading" @click="loadSession">刷新状态</el-button>
+          <el-button v-if="session?.browserOpen || session?.loggedIn" @click="logout">退出登录</el-button>
+        </div>
+      </div>
+
+      <div v-if="session?.finalUrl" class="muted small session-url">
+        当前窗口地址：{{ session.finalUrl }}
+      </div>
+    </el-card>
 
     <el-row :gutter="16">
       <el-col :span="8">
@@ -420,6 +527,33 @@ function filterSummary(filters: CrawlFilters): string {
 
 .task-card {
   margin-bottom: 12px;
+}
+
+.session-card {
+  margin-bottom: 12px;
+}
+
+.session-tags {
+  display: flex;
+  gap: 6px;
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.session-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.session-url {
+  margin-top: 8px;
+  word-break: break-all;
 }
 
 .task-head {

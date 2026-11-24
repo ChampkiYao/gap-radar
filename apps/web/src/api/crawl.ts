@@ -2,7 +2,7 @@
  * 采集任务接口封装。
  */
 
-import type { CrawlFilters, CrawlLog, CrawlTask } from '@gap/shared';
+import type { CrawlFilters, CrawlLoginStatus, CrawlLog, CrawlTask } from '@gap/shared';
 import { get, post } from './client';
 
 /** 新建并开始采集。 */
@@ -43,4 +43,24 @@ export function fetchCrawlLogs(id: string, after = 0): Promise<{ items: CrawlLog
 /** 兜底：关掉采集用的浏览器窗口（任务记录保留）。 */
 export function closeCrawlBrowser(): Promise<{ closed: boolean }> {
   return post<{ closed: boolean }>('/crawl/browser/close', {});
+}
+
+/** 登录状态。 */
+export function fetchCrawlSession(): Promise<CrawlLoginStatus> {
+  return get<CrawlLoginStatus>('/crawl/session');
+}
+
+/** 打开登录窗口（会导航到登录页）。 */
+export function openCrawlLogin(): Promise<CrawlLoginStatus> {
+  return post<CrawlLoginStatus>('/crawl/session/open', {});
+}
+
+/** 确认登录（读实时 cookie）。 */
+export function verifyCrawlLogin(): Promise<CrawlLoginStatus> {
+  return post<CrawlLoginStatus>('/crawl/session/verify', {});
+}
+
+/** 退出登录：关窗口并清空本地 profile。 */
+export function logoutCrawlSession(): Promise<{ cleared: boolean; profileDir: string }> {
+  return post<{ cleared: boolean; profileDir: string }>('/crawl/session/logout', {});
 }

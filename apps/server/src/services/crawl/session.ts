@@ -1,0 +1,172 @@
+/**
+ * 登录会话：用裸 CDP 打开的 Chrome 完成登录（不走 Playwright）。
+ *
+ * 实测：Playwright 一接上，BOSS 几秒内把页面跳到 about:blank；
+ * 裸 CDP 则稳定停留在登录页。所以登录与采集都走同一个 CdpClient。
+ */
+
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { env } from '../../env';
+import { badRequest } from '../../lib/errors';
+import { hasAuthCookie } from './boss';
+import {
+  CDP_PORT,
+  getBrowserClient,
+  killProfileChrome,
+  probeDebug,
+  resetClient,
+} from './cdp-client';
+
+/** 登录状态。 */
+export interface LoginStatus {
+  browserOpen: boolean;
+  loggedIn: boolean;
+  finalUrl: string | null;
+  profileDir: string;
+}
+
+interface CdpTarget {
+  id: string;
+  type: string;
+  url?: string;
+}
+
+const LOGIN_URL = 'https://www.zhipin.com/web/user/?ka=header-login';
+
+/** 从 profile 的 cookie 库读登录态（浏览器关闭时用）。 */
+function readAuthCookiesFromDb(): boolean {
+  const cookieFile = join(env.CRAWL_PROFILE_DIR, 'Default', 'Network', 'Cookies');
+  if (!existsSync(cookieFile)) return false;
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'gap-radar-cookies-'));
+  const tempFile = join(tempDir, 'Cookies');
+
+  try {
+    copyFileSync(cookieFile, tempFile);
+    for (const suffix of ['-wal', '-shm']) {
+      const extra = `${cookieFile}${suffix}`;
+      if (existsSync(extra)) copyFileSync(extra, `${tempFile}${suffix}`);
+    }
+
+    const db = new Database(tempFile, { readonly: true, fileMustExist: true });
+    try {
+      const placeholders = AUTH_NAMES.map(() => '?').join(',');
+      const rows = db
+        .prepare(
+          `select name from cookies where host_key like '%zhipin%' and name in (${placeholders})`,
+        )
+        .all(...AUTH_NAMES) as Array<{ name: string }>;
+      return rows.length > 0;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+const AUTH_NAMES = ['bst', 'zp_token', 'wt2', 'zp_at', 'at'];
+
+/** 列出当前打开的页面。 */
+async function listTargets(): Promise<CdpTarget[]> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) return [];
+    return (await response.json()) as CdpTarget[];
+  } catch {
+    return [];
+  }
+}
+
+/** 查登录状态：浏览器开着就读实时 cookie，关着就读 profile 库。 */
+export async function getLoginStatus(): Promise<LoginStatus> {
+  const debug = await probeDebug();
+
+  if (!debug) {
+    return {
+      browserOpen: false,
+      loggedIn: readAuthCookiesFromDb(),
+      finalUrl: null,
+      profileDir: env.CRAWL_PROFILE_DIR,
+    };
+  }
+
+  const client = await getBrowserClient();
+
+  let cookies: Array<{ name: string; value: string }> = [];
+  try {
+    const result = await client.send<{ cookies: Array<{ name: string; value: string }> }>(
+      'Network.getCookies',
+      { urls: ['https://www.zhipin.com/'] },
+    );
+    cookies = result.cookies ?? [];
+  } catch {
+    cookies = [];
+  }
+
+  const page = (await listTargets()).find(
+    (target) =>
+      target.type === 'page' &&
+      typeof target.url === 'string' &&
+      target.url.startsWith('https://www.zhipin.com'),
+  );
+
+  return {
+    browserOpen: true,
+    loggedIn: hasAuthCookie(cookies),
+    finalUrl: page?.url ?? null,
+    profileDir: env.CRAWL_PROFILE_DIR,
+  };
+}
+
+/** 打开登录窗口；已有 BOSS 页面时复用。 */
+export async function openLoginPage(): Promise<LoginStatus> {
+  // 先清掉「没有调试口」的旧窗口（比如上一版用普通 Chrome 开的），否则 profile 被占
+  if (!(await probeDebug())) {
+    killProfileChrome();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  }
+
+  const client = await getBrowserClient();
+
+  const existing = (await listTargets()).find(
+    (target) => target.type === 'page' && (target.url ?? '').startsWith('https://www.zhipin.com'),
+  );
+
+  if (existing) {
+    await client.send('Target.activateTarget', { targetId: existing.id });
+  } else {
+    await client.send('Target.createTarget', { url: LOGIN_URL });
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return getLoginStatus();
+}
+
+/** 确认登录：读实时状态（登录窗口保持打开，方便你继续操作）。 */
+export async function verifyLogin(): Promise<LoginStatus> {
+  return getLoginStatus();
+}
+
+/** 退出登录：关掉本 profile 的 Chrome 并删本地登录态。 */
+export async function logoutCrawlSession(): Promise<{ cleared: boolean; profileDir: string }> {
+  killProfileChrome();
+  resetClient();
+
+  const dir = env.CRAWL_PROFILE_DIR;
+  if (!dir.replace(/\\/g, '/').endsWith('/pw-profile')) {
+    throw badRequest(`拒绝清理非预期目录：${dir}`);
+  }
+
+  rmSync(dir, { recursive: true, force: true });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  return { cleared: true, profileDir: dir };
+}
