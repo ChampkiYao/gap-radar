@@ -19,6 +19,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { path: '/overview', title: '概览', hint: '岗位、匹配、缺口与采集状态一屏看' },
   { path: '/jobs', title: '岗位库', hint: '列表 + 薪资/经验/关键词筛选 + JD 详情抽屉 + 粘贴 JD' },
+  { path: '/companies', title: '公司', hint: '同公司多岗位聚合 + 外包/挂岗/重复发布提示' },
   { path: '/resume', title: '简历', hint: '文件解析 + Markdown 编辑 + 技能/项目结构化' },
   { path: '/analysis', title: '匹配工作台', hint: '单岗/批量匹配、进度、花费统计' },
   { path: '/applications', title: '投递', hint: '投递状态、跟进提醒、转化漏斗' },
@@ -35,6 +36,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 const VIEW_COMPONENTS: Record<string, RouteRecordRaw['component']> = {
   '/overview': () => import('@/views/OverviewView.vue'),
   '/jobs': () => import('@/views/JobsView.vue'),
+  '/companies': () => import('@/views/CompaniesView.vue'),
   '/resume': () => import('@/views/ResumeView.vue'),
   '/analysis': () => import('@/views/AnalysisView.vue'),
   '/applications': () => import('@/views/ApplicationsView.vue'),

@@ -282,6 +282,46 @@ export interface CounterfactualResult {
   allDone: { newScore: number; delta: number };
 }
 
+/** 公司聚合。 */
+export interface CompanySummary {
+  name: string;
+  jobCount: number;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  lastFetchedAt: string;
+  /** 公司名像外包/人力/派遣。 */
+  agency: boolean;
+  /** 在招岗位很多（≥15）。 */
+  highVolume: boolean;
+  topSkills: string[];
+}
+
+/** 岗位真实性信号。 */
+export interface AuthenticityFlag {
+  code: 'agency' | 'duplicate' | 'no_salary' | 'short_jd' | 'high_volume' | 'stale';
+  label: string;
+}
+
+export interface JobAuthenticity {
+  jobId: number;
+  /** 0-100，越低越可疑。 */
+  score: number;
+  flags: AuthenticityFlag[];
+}
+
+/** 公司详情。 */
+export interface CompanyDetail {
+  summary: CompanySummary;
+  jobs: Array<{
+    id: number;
+    title: string;
+    salaryText: string;
+    fetchedAt: string;
+    archived: boolean;
+    authenticity: JobAuthenticity;
+  }>;
+}
+
 /** 投递状态。 */
 export type ApplicationStatus =
   | 'todo'
