@@ -177,3 +177,15 @@ CREATE TABLE IF NOT EXISTS blacklist_rules (
   created_at TEXT NOT NULL,
   UNIQUE (type, value)
 );
+
+-- 投递跟踪：一个岗位一行，状态流转 + 跟进提醒 + 备注
+CREATE TABLE IF NOT EXISTS applications (
+  job_id       INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+  status       TEXT NOT NULL DEFAULT 'applied'
+               CHECK (status IN ('todo','applied','read','interview','offer','rejected','withdrawn')),
+  applied_at   TEXT NOT NULL DEFAULT '',
+  follow_up_at TEXT NOT NULL DEFAULT '',
+  note         TEXT NOT NULL DEFAULT '',
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_applications_status ON applications (status, updated_at DESC);

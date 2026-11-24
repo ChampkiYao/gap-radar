@@ -15,6 +15,7 @@ import {
   restoreJobs,
 } from '@/api/jobs';
 import { fetchResumes } from '@/api/resumes';
+import { saveApplication } from '@/api/applications';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { useJobsStore } from '@/stores/jobs';
 
@@ -56,6 +57,16 @@ async function restoreOne(row: JobListItem): Promise<void> {
     await store.load();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '恢复失败');
+  }
+}
+
+/** 一键加入投递跟踪（默认「已投」）。 */
+async function markApplied(row: JobListItem): Promise<void> {
+  try {
+    await saveApplication(row.id, { status: 'applied' });
+    ElMessage.success('已加入投递跟踪');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '标记失败');
   }
 }
 
@@ -505,16 +516,12 @@ async function saveManual(): Promise<void> {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="80" align="center">
+        <el-table-column label="操作" width="130" align="center">
           <template #default="{ row }: { row: JobListItem }">
-            <el-button
-              v-if="!store.query.archived"
-              link
-              type="danger"
-              @click.stop="archiveOne(row)"
-            >
-              归档
-            </el-button>
+            <template v-if="!store.query.archived">
+              <el-button link type="primary" @click.stop="markApplied(row)">投递</el-button>
+              <el-button link type="danger" @click.stop="archiveOne(row)">归档</el-button>
+            </template>
             <el-button v-else link type="primary" @click.stop="restoreOne(row)">恢复</el-button>
           </template>
         </el-table-column>

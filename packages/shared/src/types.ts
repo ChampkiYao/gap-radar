@@ -222,6 +222,49 @@ export interface CrawlLog {
   at: string;
 }
 
+/** 投递状态。 */
+export type ApplicationStatus =
+  | 'todo'
+  | 'applied'
+  | 'read'
+  | 'interview'
+  | 'offer'
+  | 'rejected'
+  | 'withdrawn';
+
+/** 一条投递记录（含岗位摘要）。 */
+export interface Application {
+  jobId: number;
+  status: ApplicationStatus;
+  appliedAt: string;
+  followUpAt: string;
+  note: string;
+  updatedAt: string;
+  job: {
+    title: string;
+    company: string;
+    city: string;
+    salaryText: string;
+    source: 'boss' | 'manual';
+    archived: boolean;
+    bestScore: number | null;
+  };
+}
+
+/** 投递漏斗统计。 */
+export interface ApplicationStats {
+  counts: Record<ApplicationStatus, number>;
+  /** 已投及之后（不含 todo）。 */
+  appliedTotal: number;
+  interviewTotal: number;
+  offerTotal: number;
+  /** 投递→面试、面试→offer 的转化率（0-1，样本为 0 时 null）。 */
+  applyToInterview: number | null;
+  interviewToOffer: number | null;
+  /** 超过跟进日期且还在等结果的记录。 */
+  dueFollowUps: Application[];
+}
+
 /** BOSS 登录状态。 */
 export interface CrawlLoginStatus {
   browserOpen: boolean;

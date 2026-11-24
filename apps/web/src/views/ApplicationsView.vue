@@ -1,0 +1,336 @@
+<script setup lang="ts">
+/**
+ * 投递跟踪页：漏斗统计 + 状态流转 + 跟进提醒。
+ *
+ * 交互取舍：
+ * - 状态/日期/备注都行内编辑，改完立即保存（个人工具不值得再加一层「编辑弹窗」）；
+ * - 筛选只按状态，避免做一堆没人用的组合条件；
+ * - 删除只是删跟踪记录，岗位本身不动。
+ */
+import { computed, onMounted, ref } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import type { Application, ApplicationStats, ApplicationStatus } from '@gap/shared';
+import {
+  fetchApplicationStats,
+  fetchApplications,
+  removeApplication,
+  updateApplication,
+} from '@/api/applications';
+
+const STATUS_META: Array<{ value: ApplicationStatus; label: string; type: string }> = [
+  { value: 'todo', label: '待投', type: 'info' },
+  { value: 'applied', label: '已投', type: 'primary' },
+  { value: 'read', label: '已读', type: 'warning' },
+  { value: 'interview', label: '面试中', type: 'warning' },
+  { value: 'offer', label: 'Offer', type: 'success' },
+  { value: 'rejected', label: '已拒', type: 'danger' },
+  { value: 'withdrawn', label: '已放弃', type: 'info' },
+];
+
+const items = ref<Application[]>([]);
+const stats = ref<ApplicationStats | null>(null);
+const loading = ref(false);
+const filter = ref<'' | ApplicationStatus>('');
+
+const filterOptions = computed(() => [
+  { value: '' as const, label: '全部' },
+  ...STATUS_META.filter((meta) => meta.value !== 'todo').map((meta) => ({
+    value: meta.value,
+    label: meta.label,
+  })),
+]);
+
+function statusLabel(status: ApplicationStatus): string {
+  return STATUS_META.find((meta) => meta.value === status)?.label ?? status;
+}
+
+function percent(value: number | null): string {
+  return value === null ? '—' : `${Math.round(value * 100)}%`;
+}
+
+async function load(): Promise<void> {
+  loading.value = true;
+  try {
+    const [list, summary] = await Promise.all([
+      fetchApplications(filter.value === '' ? undefined : filter.value),
+      fetchApplicationStats(),
+    ]);
+    items.value = list;
+    stats.value = summary;
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载投递记录失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function changeStatus(row: Application, status: ApplicationStatus): Promise<void> {
+  try {
+    const saved = await updateApplication(row.jobId, { status });
+    Object.assign(row, saved);
+    await load();
+    ElMessage.success(`已标记为「${statusLabel(status)}」`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+async function changeApplied(row: Application, value: string): Promise<void> {
+  try {
+    const saved = await updateApplication(row.jobId, { appliedAt: value });
+    Object.assign(row, saved);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+async function changeFollowUp(row: Application, value: string): Promise<void> {
+  try {
+    const saved = await updateApplication(row.jobId, { followUpAt: value });
+    Object.assign(row, saved);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+async function changeNote(row: Application): Promise<void> {
+  try {
+    const saved = await updateApplication(row.jobId, { note: row.note });
+    Object.assign(row, saved);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+async function remove(row: Application): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `删除「${row.job.title}」的投递记录？岗位本身不会被删除。`,
+      '删除记录',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+
+  try {
+    await removeApplication(row.jobId);
+    ElMessage.success('已删除');
+    await load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
+
+onMounted(load);
+</script>
+
+<template>
+  <section class="page">
+    <div class="page-head">
+      <h1>投递跟踪</h1>
+      <span class="muted small">记录投了谁、到哪一步、什么时候该跟进</span>
+    </div>
+
+    <el-row :gutter="12" class="stats-row">
+      <el-col :span="4">
+        <el-card shadow="never" class="stat">
+          <div class="stat-num">{{ stats?.appliedTotal ?? 0 }}</div>
+          <div class="muted small">已投</div>
+        </el-card>
+      </el-col>
+      <el-col :span="4">
+        <el-card shadow="never" class="stat">
+          <div class="stat-num">{{ stats?.interviewTotal ?? 0 }}</div>
+          <div class="muted small">进入面试</div>
+        </el-card>
+      </el-col>
+      <el-col :span="4">
+        <el-card shadow="never" class="stat">
+          <div class="stat-num">{{ stats?.offerTotal ?? 0 }}</div>
+          <div class="muted small">Offer</div>
+        </el-card>
+      </el-col>
+      <el-col :span="4">
+        <el-card shadow="never" class="stat">
+          <div class="stat-num">{{ percent(stats?.applyToInterview ?? null) }}</div>
+          <div class="muted small">投递 → 面试</div>
+        </el-card>
+      </el-col>
+      <el-col :span="4">
+        <el-card shadow="never" class="stat">
+          <div class="stat-num">{{ percent(stats?.interviewToOffer ?? null) }}</div>
+          <div class="muted small">面试 → Offer</div>
+        </el-card>
+      </el-col>
+      <el-col :span="4">
+        <el-card shadow="never" class="stat">
+          <div class="stat-num" :class="{ warn: (stats?.dueFollowUps.length ?? 0) > 0 }">
+            {{ stats?.dueFollowUps.length ?? 0 }}
+          </div>
+          <div class="muted small">待跟进</div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-alert
+      v-if="(stats?.dueFollowUps.length ?? 0) > 0"
+      type="warning"
+      show-icon
+      :closable="false"
+      class="due-alert"
+      title="这些岗位到了跟进日期还没结果，建议今天问一句"
+    >
+      <div v-for="item in stats?.dueFollowUps ?? []" :key="item.jobId" class="due-item">
+        {{ item.job.title }} · {{ item.job.company }} —— 跟进日期 {{ item.followUpAt }}
+      </div>
+    </el-alert>
+
+    <el-card shadow="never">
+      <div class="toolbar">
+        <el-radio-group v-model="filter" @change="load">
+          <el-radio-button v-for="option in filterOptions" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </el-radio-button>
+        </el-radio-group>
+        <span class="muted small">
+          去「岗位库」点某行的「投递」即可开始跟踪
+        </span>
+      </div>
+
+      <el-table v-loading="loading" :data="items" stripe>
+        <el-table-column label="岗位 / 公司" min-width="240">
+          <template #default="{ row }: { row: Application }">
+            <div class="job-title">{{ row.job.title }}</div>
+            <div class="muted small">
+              {{ row.job.company }} · {{ row.job.city }} · {{ row.job.salaryText || '薪资未标' }}
+              <el-tag v-if="row.job.archived" size="small" type="info" effect="plain">已归档</el-tag>
+            </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="分数" width="80" align="center">
+          <template #default="{ row }: { row: Application }">
+            <el-tag v-if="row.job.bestScore !== null" effect="light">
+              {{ row.job.bestScore.toFixed(0) }}
+            </el-tag>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="状态" width="120">
+          <template #default="{ row }: { row: Application }">
+            <el-select
+              :model-value="row.status"
+              size="small"
+              @change="(value: ApplicationStatus) => changeStatus(row, value)"
+            >
+              <el-option
+                v-for="meta in STATUS_META"
+                :key="meta.value"
+                :label="meta.label"
+                :value="meta.value"
+              />
+            </el-select>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="投递日期" width="150">
+          <template #default="{ row }: { row: Application }">
+            <el-date-picker
+              :model-value="row.appliedAt.slice(0, 10)"
+              type="date"
+              size="small"
+              value-format="YYYY-MM-DD"
+              placeholder="未设置"
+              style="width: 130px"
+              @update:model-value="(value: string) => changeApplied(row, value)"
+            />
+          </template>
+        </el-table-column>
+
+        <el-table-column label="跟进日期" width="150">
+          <template #default="{ row }: { row: Application }">
+            <el-date-picker
+              :model-value="row.followUpAt"
+              type="date"
+              size="small"
+              value-format="YYYY-MM-DD"
+              placeholder="设置提醒"
+              style="width: 130px"
+              @update:model-value="(value: string) => changeFollowUp(row, value)"
+            />
+          </template>
+        </el-table-column>
+
+        <el-table-column label="备注" min-width="200">
+          <template #default="{ row }: { row: Application }">
+            <el-input
+              v-model="row.note"
+              size="small"
+              placeholder="一面问了什么 / HR 说什么时候回复"
+              @change="changeNote(row)"
+            />
+          </template>
+        </el-table-column>
+
+        <el-table-column label="操作" width="70" align="center">
+          <template #default="{ row }: { row: Application }">
+            <el-button link type="danger" @click="remove(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
+    </el-card>
+  </section>
+</template>
+
+<style scoped>
+.page-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.stats-row {
+  margin-bottom: 12px;
+}
+
+.stat {
+  text-align: center;
+}
+
+.stat-num {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.stat-num.warn {
+  color: var(--el-color-warning);
+}
+
+.due-alert {
+  margin-bottom: 12px;
+}
+
+.due-item {
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+</style>

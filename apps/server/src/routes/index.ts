@@ -7,6 +7,7 @@
 
 import { Router } from 'express';
 import { analysesRouter } from './analyses';
+import { applicationsRouter } from './applications';
 import { blacklistRouter } from './blacklist';
 import { crawlRouter } from './crawl';
 import { gapRouter } from './gap';
@@ -25,6 +26,7 @@ apiRouter.use(settingsRouter);
 apiRouter.use(blacklistRouter);
 apiRouter.use(resumesRouter);
 apiRouter.use(jobsRouter);
+apiRouter.use(applicationsRouter);
 apiRouter.use(analysesRouter);
 apiRouter.use(gapRouter);
 apiRouter.use(crawlRouter);
