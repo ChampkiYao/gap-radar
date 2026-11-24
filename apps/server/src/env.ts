@@ -27,6 +27,8 @@ const envSchema = z.object({
   LLM_API_KEY: z.string().default(''),
   LLM_MODEL: z.string().min(1).default('deepseek-chat'),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
+  /** 推理强度：部分 OpenAI 兼容服务支持 low/medium/high；空 = 不发送。 */
+  LLM_REASONING_EFFORT: z.enum(['', 'low', 'medium', 'high']).default(''),
   LLM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(60000),
   LLM_CONCURRENCY: z.coerce.number().int().min(1).max(3).default(3),
   LLM_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),

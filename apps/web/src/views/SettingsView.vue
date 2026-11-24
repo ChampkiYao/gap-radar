@@ -26,8 +26,12 @@ const form = ref({
   baseUrl: '',
   model: '',
   temperature: 0.2,
+  reasoningEffort: '' as '' | 'low' | 'medium' | 'high',
   apiKey: '',
 });
+
+/** 常见模型预设；也允许直接输入自定义模型名。 */
+const MODEL_PRESETS = ['deepseek-chat', 'deepseek-reasoner'];
 
 const current = ref<LlmSettingsPublic | null>(null);
 const loading = ref(false);
@@ -118,6 +122,7 @@ async function load(): Promise<void> {
     form.value.baseUrl = settings.baseUrl;
     form.value.model = settings.model;
     form.value.temperature = settings.temperature;
+    form.value.reasoningEffort = settings.reasoningEffort;
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '读取配置失败');
   } finally {
@@ -132,6 +137,7 @@ async function save(): Promise<void> {
       baseUrl: form.value.baseUrl,
       model: form.value.model,
       temperature: form.value.temperature,
+      reasoningEffort: form.value.reasoningEffort,
     };
     if (form.value.apiKey.trim().length > 0) patch.apiKey = form.value.apiKey.trim();
 
@@ -191,7 +197,28 @@ async function runTest(): Promise<void> {
               <el-input v-model="form.baseUrl" placeholder="https://api.deepseek.com/v1" />
             </el-form-item>
             <el-form-item label="模型">
-              <el-input v-model="form.model" placeholder="deepseek-chat" />
+              <el-select
+                v-model="form.model"
+                filterable
+                allow-create
+                default-first-option
+                placeholder="deepseek-chat"
+                style="width: 100%"
+              >
+                <el-option v-for="name in MODEL_PRESETS" :key="name" :label="name" :value="name" />
+              </el-select>
+              <div class="muted small">可直接输入自定义模型名（其他 OpenAI 兼容服务）</div>
+            </el-form-item>
+            <el-form-item label="推理强度">
+              <el-select v-model="form.reasoningEffort" class="w-160" placeholder="默认（不发送）">
+                <el-option label="默认（不发送）" value="" />
+                <el-option label="低" value="low" />
+                <el-option label="中" value="medium" />
+                <el-option label="高" value="high" />
+              </el-select>
+              <div class="muted small">
+                DeepSeek 官方不支持该参数；不支持的服务会自动忽略后重发。
+              </div>
             </el-form-item>
             <el-form-item label="温度">
               <el-slider v-model="form.temperature" :min="0" :max="1" :step="0.1" show-input />

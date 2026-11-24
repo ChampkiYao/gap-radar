@@ -379,6 +379,8 @@ export interface LlmSettingsPublic {
   baseUrl: string;
   model: string;
   temperature: number;
+  /** 推理强度；空 = 不发送该参数（DeepSeek 官方不支持）。 */
+  reasoningEffort: '' | 'low' | 'medium' | 'high';
   apiKeySet: boolean;
   /** key 来自页面设置还是 .env。 */
   apiKeySource: 'db' | 'env' | 'none';

@@ -26,6 +26,7 @@ export function saveLlmSettings(patch: {
   baseUrl?: string;
   model?: string;
   temperature?: number;
+  reasoningEffort?: '' | 'low' | 'medium' | 'high';
   apiKey?: string | 'clear';
 }): Promise<LlmSettingsPublic> {
   return request<LlmSettingsPublic>('/settings/llm', {

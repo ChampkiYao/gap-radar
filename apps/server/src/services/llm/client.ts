@@ -57,6 +57,8 @@ export async function chatJson(
   const url = `${settings.baseUrl.replace(/\/+$/, '')}/chat/completions`;
 
   let lastError: unknown;
+  // 有些 OpenAI 兼容服务不认 reasoning_effort：撞 400 就去掉参数重发一次
+  let useEffort = settings.reasoningEffort !== '';
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     const signals = [AbortSignal.timeout(settings.timeoutMs)];
@@ -74,12 +76,21 @@ export async function chatJson(
           messages,
           temperature: settings.temperature,
           response_format: { type: 'json_object' },
+          ...(useEffort ? { reasoning_effort: settings.reasoningEffort } : {}),
         }),
         signal: AbortSignal.any(signals),
       });
 
       if (!response.ok) {
         const body = await response.text().catch(() => '');
+
+        // 不支持推理强度的服务会回 400：去掉参数立刻重发
+        if (response.status === 400 && useEffort && /reasoning|effort|unsupported/i.test(body)) {
+          useEffort = false;
+          attempt -= 1;
+          continue;
+        }
+
         const retryable = response.status === 429 || response.status >= 500;
 
         if (retryable && attempt < retries) {
