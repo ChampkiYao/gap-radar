@@ -20,11 +20,13 @@ import {
   fetchMatches,
 } from '@/api/analyses';
 import { fetchResumes } from '@/api/resumes';
+import { fetchJobs } from '@/api/jobs';
 
 const resumes = ref<Resume[]>([]);
 const history = ref<AnalysisDetail[]>([]);
 const selectedResumeId = ref('');
-const onlyUnmatched = ref(false);
+const onlyUnmatched = ref(true);
+const unmatchedCount = ref(0);
 const concurrency = ref(3);
 const starting = ref(false);
 
@@ -82,6 +84,7 @@ const scatterOption = computed<EChartsOption>(() => {
 onMounted(async () => {
   await loadResumes();
   await loadHistory();
+  void loadUnmatched();
 });
 
 onUnmounted(stopPolling);
@@ -114,6 +117,21 @@ async function attach(id: string): Promise<void> {
   current.value = await fetchAnalysis(id);
 }
 
+/** 拉一下「还没匹配过的岗位」有多少，给用户一个明确的下一步。 */
+async function loadUnmatched(): Promise<void> {
+  try {
+    const page = await fetchJobs({
+      onlyUnmatched: true,
+      page: 1,
+      pageSize: 1,
+      sort: 'fetched_desc',
+    });
+    unmatchedCount.value = page.total;
+  } catch {
+    // 统计失败不影响主流程
+  }
+}
+
 async function start(): Promise<void> {
   if (!selectedResumeId.value) {
     ElMessage.warning('先到「简历」页填一份并保存');
@@ -131,6 +149,7 @@ async function start(): Promise<void> {
     items.value = [];
     await attach(created.analysisId);
     startPolling();
+    void loadUnmatched();
     ElMessage.success(`已开始匹配 ${created.jobCount} 个岗位`);
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '启动失败');
@@ -296,7 +315,12 @@ function statusText(status: AnalysisDetail['status']): string {
           />
         </el-select>
 
-        <el-checkbox v-model="onlyUnmatched">只匹配没匹配过的岗位</el-checkbox>
+        <el-checkbox v-model="onlyUnmatched">
+          只匹配没匹配过的岗位（剩 {{ unmatchedCount }} 个）
+        </el-checkbox>
+        <span class="muted small">
+          分析是快照：新采集的岗位不会自动进旧批次，勾上这个再点「开始匹配」即可。
+        </span>
 
         <el-select v-model="concurrency" class="w-130">
           <el-option :value="1" label="并发 1（稳）" />
