@@ -9,11 +9,12 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { AnalysisDetail, StalePreview, TriageJob, TriageResult } from '@gap/shared';
+import type { AnalysisDetail, Job, StalePreview, TriageJob, TriageResult } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
 import {
   archiveJobs,
   archiveStaleJobs,
+  fetchJob,
   fetchStaleJobs,
   fetchTriage,
 } from '@/api/jobs';
@@ -29,6 +30,27 @@ const archiving = ref(false);
 const staleDays = ref(30);
 const stale = ref<StalePreview | null>(null);
 const staleLoading = ref(false);
+
+/** 岗位详情弹窗。 */
+const detailVisible = ref(false);
+const detailLoading = ref(false);
+const detail = ref<Job | null>(null);
+const detailRow = ref<TriageJob | null>(null);
+
+async function openDetail(row: TriageJob): Promise<void> {
+  detailRow.value = row;
+  detailVisible.value = true;
+  detailLoading.value = true;
+  detail.value = null;
+
+  try {
+    detail.value = await fetchJob(row.jobId);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载详情失败');
+  } finally {
+    detailLoading.value = false;
+  }
+}
 
 const tabs = [
   { name: 'recommended', label: '推荐' },
@@ -226,7 +248,7 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
             class="tab-alert"
           />
 
-          <el-table :data="triage?.buckets[tab.name] ?? []" stripe>
+          <el-table :data="triage?.buckets[tab.name] ?? []" stripe @row-click="openDetail">
             <el-table-column label="分数" width="72" align="center">
               <template #default="{ row }: { row: TriageJob }">
                 <el-tag :type="rowTagType(tab.name)" effect="light">{{ row.score.toFixed(0) }}</el-tag>
@@ -257,6 +279,11 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
                 <span class="small">{{ row.reason }}</span>
               </template>
             </el-table-column>
+            <el-table-column label="操作" width="76" align="center">
+              <template #default="{ row }: { row: TriageJob }">
+                <el-button link type="primary" @click.stop="openDetail(row)">详情</el-button>
+              </template>
+            </el-table-column>
           </el-table>
         </el-tab-pane>
       </el-tabs>
@@ -271,12 +298,118 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
         </el-button>
       </div>
     </el-card>
+
+    <el-dialog v-model="detailVisible" width="720px" title="岗位详情">
+      <div v-loading="detailLoading" class="detail-box">
+        <template v-if="detail">
+          <div class="detail-head">
+            <div>
+              <div class="job-title">{{ detail.title }}</div>
+              <div class="muted small">
+                {{ detail.company }} · {{ detail.city }}{{ detail.area ? `·${detail.area}` : '' }}
+                · {{ detail.salaryText || '薪资未标' }}
+              </div>
+            </div>
+            <el-tag v-if="detailRow" :type="rowTagType(activeTab)" effect="light">
+              {{ detailRow.score.toFixed(0) }} 分
+            </el-tag>
+          </div>
+
+          <div class="detail-meta">
+            <span>经验：{{ detail.experience || '不限' }}</span>
+            <span>学历：{{ detail.degree || '不限' }}</span>
+            <span v-if="detail.url">
+              <a :href="detail.url" target="_blank" rel="noreferrer">原始链接</a>
+            </span>
+          </div>
+
+          <el-alert
+            v-if="detailRow"
+            :title="detailRow.reason"
+            type="info"
+            :closable="false"
+            show-icon
+            class="detail-reason"
+          />
+
+          <div v-if="detailRow && detailRow.missingSkills.length > 0" class="detail-section">
+            <div class="section-label">这个岗位的缺口</div>
+            <el-tag
+              v-for="skill in detailRow.missingSkills"
+              :key="skill"
+              size="small"
+              type="danger"
+              effect="plain"
+              class="chip"
+            >
+              {{ skill }}
+            </el-tag>
+          </div>
+
+          <div v-if="detail.skills.length > 0" class="detail-section">
+            <div class="section-label">岗位要求技能</div>
+            <el-tag v-for="skill in detail.skills" :key="skill" size="small" effect="plain" class="chip">
+              {{ skill }}
+            </el-tag>
+          </div>
+
+          <div class="detail-section">
+            <div class="section-label">JD 全文</div>
+            <div class="jd-text">{{ detail.jdText || '（没有抓到 JD 正文）' }}</div>
+          </div>
+        </template>
+      </div>
+    </el-dialog>
   </section>
 </template>
 
 <style scoped>
 .stale-card {
   margin-bottom: 12px;
+}
+
+.detail-box {
+  min-height: 160px;
+}
+
+.detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.detail-meta {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.detail-reason {
+  margin: 8px 0 4px;
+}
+
+.detail-section {
+  margin-top: 14px;
+}
+
+.section-label {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.jd-text {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.7;
+  font-size: 13px;
+  padding: 10px 12px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
 }
 
 .card-head {

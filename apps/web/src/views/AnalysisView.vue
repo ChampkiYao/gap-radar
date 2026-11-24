@@ -351,6 +351,7 @@ function statusText(status: AnalysisDetail['status']): string {
           <el-option :value="2" label="并发 2" />
           <el-option :value="3" label="并发 3（快）" />
         </el-select>
+        <span class="muted small">并发越高越快，但更容易被限流；报 429 就降到 2 或 1</span>
 
         <el-button type="primary" :loading="starting" :disabled="running" @click="start">
           开始匹配
