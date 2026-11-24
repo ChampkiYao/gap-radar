@@ -222,6 +222,20 @@ export interface CrawlLog {
   at: string;
 }
 
+/** 针对单个岗位的简历改写结果。 */
+export interface ResumeTailorResult {
+  /** 岗位关键词在简历里的覆盖率（0-100）。 */
+  coverage: number;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  /** 一岗一版摘要（只能基于简历事实）。 */
+  summary: string;
+  /** 可直接替换到简历里的项目要点。 */
+  bullets: string[];
+  /** 针对缺口的补充建议。 */
+  tips: string[];
+}
+
 /** 投递状态。 */
 export type ApplicationStatus =
   | 'todo'

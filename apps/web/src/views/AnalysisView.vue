@@ -8,7 +8,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { AnalysisDetail, MatchListItem, Resume } from '@gap/shared';
+import type { AnalysisDetail, MatchListItem, Resume, ResumeTailorResult } from '@gap/shared';
 import type { EChartsOption } from 'echarts';
 import EChart from '@/components/EChart.vue';
 import {
@@ -20,7 +20,7 @@ import {
   fetchMatches,
   generateGreeting,
 } from '@/api/analyses';
-import { fetchResumes } from '@/api/resumes';
+import { fetchResumes, tailorResume } from '@/api/resumes';
 import { fetchJobs } from '@/api/jobs';
 
 const resumes = ref<Resume[]>([]);
@@ -35,6 +35,43 @@ const current = ref<AnalysisDetail | null>(null);
 const items = ref<MatchListItem[]>([]);
 const selectedMatch = ref<MatchListItem | null>(null);
 const regenerating = ref(false);
+
+/** 简历针对性改写。 */
+const tailorVisible = ref(false);
+const tailorLoading = ref(false);
+const tailorResult = ref<ResumeTailorResult | null>(null);
+
+async function openTailor(): Promise<void> {
+  const analysis = current.value;
+  const match = selectedMatch.value;
+  if (!analysis || !match) return;
+
+  tailorVisible.value = true;
+  tailorLoading.value = true;
+  tailorResult.value = null;
+
+  try {
+    tailorResult.value = await tailorResume(analysis.resumeId, match.job.id);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '简历改写失败');
+  } finally {
+    tailorLoading.value = false;
+  }
+}
+
+async function copyTailor(): Promise<void> {
+  const result = tailorResult.value;
+  if (!result) return;
+
+  const text = [result.summary, '', ...result.bullets.map((item) => `- ${item}`)].join('\n');
+
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制摘要和要点');
+  } catch {
+    ElMessage.error('复制失败，请手动选中');
+  }
+}
 
 /** 用招呼语专用温度重新生成。 */
 async function regenerateGreeting(): Promise<void> {
@@ -534,10 +571,65 @@ function statusText(status: AnalysisDetail['status']): string {
         </div>
 
         <div class="dialog-section">
-          <div class="section-label">建议</div>
+          <div class="section-label">
+            建议
+            <el-button text type="primary" size="small" :loading="tailorLoading" @click="openTailor">
+              简历改写
+            </el-button>
+          </div>
           <p class="advice">{{ selectedMatch.advice }}</p>
         </div>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="tailorVisible" title="针对这个岗位改写简历" width="680px">
+      <div v-loading="tailorLoading" class="tailor-box">
+        <template v-if="tailorResult">
+          <div class="coverage">
+            <el-progress :percentage="tailorResult.coverage" :stroke-width="10" />
+            <span class="muted small">
+              岗位关键词覆盖 {{ tailorResult.matchedKeywords.length }} /
+              {{ tailorResult.matchedKeywords.length + tailorResult.missingKeywords.length }}
+            </span>
+          </div>
+
+          <div v-if="tailorResult.missingKeywords.length > 0" class="dialog-section">
+            <div class="section-label">简历里还缺的关键词</div>
+            <el-tag
+              v-for="keyword in tailorResult.missingKeywords"
+              :key="keyword"
+              size="small"
+              type="danger"
+              effect="plain"
+              class="chip"
+            >
+              {{ keyword }}
+            </el-tag>
+          </div>
+
+          <div class="dialog-section">
+            <div class="section-label">
+              一岗一版摘要
+              <el-button text type="primary" size="small" @click="copyTailor">复制全部</el-button>
+            </div>
+            <p class="greeting">{{ tailorResult.summary }}</p>
+          </div>
+
+          <div class="dialog-section">
+            <div class="section-label">可替换到简历里的项目要点</div>
+            <ul class="tailor-list">
+              <li v-for="item in tailorResult.bullets" :key="item">{{ item }}</li>
+            </ul>
+          </div>
+
+          <div class="dialog-section">
+            <div class="section-label">针对缺口的建议</div>
+            <ul class="tailor-list">
+              <li v-for="item in tailorResult.tips" :key="item">{{ item }}</li>
+            </ul>
+          </div>
+        </template>
+      </div>
     </el-dialog>
   </section>
 </template>
@@ -560,6 +652,27 @@ function statusText(status: AnalysisDetail['status']): string {
 
 .w-240 {
   width: 240px;
+}
+
+.tailor-box {
+  min-height: 160px;
+}
+
+.coverage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.coverage :deep(.el-progress) {
+  flex: 1;
+}
+
+.tailor-list {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.8;
+  font-size: 14px;
 }
 
 .w-130 {

@@ -2,7 +2,7 @@
  * 简历接口封装。
  */
 
-import type { Resume, ResumeDraft } from '@gap/shared';
+import type { Resume, ResumeDraft, ResumeTailorResult } from '@gap/shared';
 import { get, post, request } from './client';
 
 /** 列文件转 base64（分块，避免大数组一次性展开爆栈）。 */
@@ -56,4 +56,9 @@ export function updateResume(id: string, payload: ResumePayload): Promise<Resume
 /** 设为当前使用。 */
 export function activateResume(id: string): Promise<Resume> {
   return post<Resume>(`/resumes/${id}/activate`, {});
+}
+
+/** 针对某个岗位改写简历：关键词覆盖 + 摘要 + 要点。 */
+export function tailorResume(resumeId: string, jobId: number): Promise<ResumeTailorResult> {
+  return post<ResumeTailorResult>(`/resumes/${resumeId}/tailor`, { jobId });
 }

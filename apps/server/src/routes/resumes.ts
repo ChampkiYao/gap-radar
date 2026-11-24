@@ -11,6 +11,8 @@ import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { parseResumeFile } from '../services/resume/parse';
 import { generateResumeAdvice, latestAdvice } from '../services/resume/advice';
+import { tailorResumeForJob } from '../services/resume/tailor';
+import { getLlmSettings } from '../services/settings/store';
 import {
   activateResume,
   createResume,
@@ -73,6 +75,22 @@ resumesRouter.get('/resumes/:id/advice', (req, res) => {
   const advice = latestAdvice(getDb(), req.params.id);
   if (!advice) throw notFound('还没有生成过建议');
   res.json({ ok: true, data: advice });
+});
+
+/** POST /api/resumes/:id/tailor —— 针对某个岗位改写简历（覆盖 + 摘要 + 要点）。 */
+resumesRouter.post('/resumes/:id/tailor', async (req, res) => {
+  const parsed = z.object({ jobId: z.number().int().positive() }).safeParse(req.body);
+  if (!parsed.success) throw badRequest('jobId 必须是正整数', parsed.error.issues);
+
+  const db = getDb();
+  const result = await tailorResumeForJob({
+    db,
+    settings: getLlmSettings(db),
+    resumeId: req.params.id,
+    jobId: parsed.data.jobId,
+  });
+
+  res.json({ ok: true, data: result });
 });
 
 /** POST /api/resumes/:id/advice —— 生成优化建议（可带 analysisId 做针对性分析）。 */
