@@ -33,7 +33,7 @@ const staleLoading = ref(false);
 const tabs = [
   { name: 'recommended', label: '推荐' },
   { name: 'transferable', label: '可转岗' },
-  { name: 'lowValue', label: '低性价比' },
+  { name: 'lowValue', label: '转岗成本高' },
   { name: 'mismatch', label: '不匹配' },
 ] as const;
 
@@ -78,7 +78,7 @@ async function archiveSuggested(): Promise<void> {
 
   try {
     await ElMessageBox.confirm(
-      `将归档 ${archiveCount.value} 个岗位（低性价比 + 不匹配），可转岗的 ${triage.value.counts.transferable} 个不会动。归档是软删除，数据仍保留。`,
+      `将归档 ${archiveCount.value} 个岗位（转岗成本高 + 不匹配），可转岗的 ${triage.value.counts.transferable} 个不会动。归档是软删除，数据仍保留。`,
       '确认归档',
       { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' },
     );
@@ -178,7 +178,8 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
         <div class="card-head">
           <span>按匹配结果整理</span>
           <span class="muted small">
-            推荐与可转岗保留；低性价比与不匹配可归档，但「可转岗」永远不会被批量归档
+            推荐与可转岗保留；「转岗成本高」= 方向能转，但补技能/降级/降薪超过 20%，代价太大；
+            它与不匹配可归档，但「可转岗」永远不会被批量归档
           </span>
         </div>
       </template>
@@ -262,11 +263,11 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
       <div v-if="triage" class="footer">
         <span class="muted small">
-          建议归档 {{ archiveCount }} 个（低性价比 {{ triage.counts.lowValue }} + 不匹配
+          建议归档 {{ archiveCount }} 个（转岗成本高 {{ triage.counts.lowValue }} + 不匹配
           {{ triage.counts.mismatch }}）；可转岗 {{ triage.counts.transferable }} 个保留。
         </span>
         <el-button type="danger" :loading="archiving" :disabled="archiveCount === 0" @click="archiveSuggested">
-          归档低性价比 + 不匹配
+          归档转岗成本高 + 不匹配
         </el-button>
       </div>
     </el-card>

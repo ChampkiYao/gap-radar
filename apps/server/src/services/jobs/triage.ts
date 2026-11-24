@@ -1,10 +1,10 @@
 /**
- * 岗位整理：把匹配结果分成「推荐 / 可转岗 / 低性价比 / 不匹配」四档。
+ * 岗位整理：把匹配结果分成「推荐 / 可转岗 / 转岗成本高 / 不匹配」四档。
  *
  * 关键约束：**可转岗单独一档，永远不会进入「建议归档」名单**。
- * 判定可转岗看两个信号：岗位标题属于相邻职能，或缺失技能里有一半以上是一周能补的。
  *
- * 规则是纯函数（classifyJob），阈值可调，方便单测与以后做界面滑条。
+ * 「转岗成本高」不是「薪资低」，而是：方向能转，但代价太大——
+ * 要补的技能太多、经验要降级、或者降薪超过 20%。这类才建议你放弃。
  */
 
 import type { TriageBucketName, TriageJob, TriageResult } from '@gap/shared';
@@ -15,15 +15,24 @@ import type { Db } from '../../db/client';
 export interface TriageOptions {
   /** 低于这个分视为不匹配（默认 45）。 */
   minScore: number;
-  /** 低于这个月薪（K）视为性价比低（默认 12）。 */
+  /** 目标月薪（K）：低于它的 80% 视为「降薪太多」。 */
   minSalary: number;
 }
 
 /** 相邻职能关键词：这些岗位即使分数低，也可能值得转。 */
 const TRANSFERABLE_TITLE = /(全栈|node|小程序|产品|测试|运维|实施|技术支持|数据|设计|运营|解决方案)/i;
 
-/** 缺失技能里有多少个「一周能补」的，才算值得转。 */
+/** 缺失技能里有多少个「一周能补」的，才算方向可转。 */
 const TRANSFERABLE_LEARNABLE_COUNT = 2;
+
+/** 技能学习成本合计达到这个值（约 4.5 个月）就算「要补太多」。 */
+const HEAVY_SKILL_COST = 4.5;
+
+/** 经验分低于这个值，说明资历/级别不匹配（转过去要降级）。 */
+const SENIORITY_MISMATCH = 40;
+
+/** 降薪超过 20% 就算代价太大。 */
+const SALARY_CUT_RATIO = 0.8;
 
 /** 单个岗位的判定结果。 */
 export interface Classification {
@@ -31,10 +40,21 @@ export interface Classification {
   reason: string;
 }
 
+/** 学习成本换算成「月」：1=一周，2=一个月，4=一个季度。 */
+function costMonths(skills: string[]): number {
+  return skills.reduce((sum, skill) => {
+    const cost = lookupLearnCost(skill) ?? 2;
+    if (cost === 1) return sum + 0.25;
+    if (cost === 2) return sum + 1;
+    return sum + 3;
+  }, 0);
+}
+
 /**
  * 判定一个岗位的档位。
  *
- * 顺序很重要：先看可转岗信号，避免把「差一点但方向对」的岗位误归档。
+ * 顺序：先推荐 → 再「能转但代价大」→ 再「能转且代价可接受」→ 最后不匹配。
+ * 这样不会把「方向对、但代价太高」的岗位误当成完全不匹配。
  */
 export function classifyJob(
   job: {
@@ -42,34 +62,57 @@ export function classifyJob(
     salaryMax: number | null;
     score: number;
     missingSkills: string[];
+    /** 经验子分（0-100）；不传按 70 处理。 */
+    experienceScore?: number;
   },
   options: TriageOptions,
 ): Classification {
   const learnable = job.missingSkills.filter((skill) => lookupLearnCost(skill) === 1).length;
+  const totalMonths = costMonths(job.missingSkills);
   const titleHit = TRANSFERABLE_TITLE.test(job.title);
-  const transferable = learnable >= TRANSFERABLE_LEARNABLE_COUNT || titleHit;
   const salaryKnown = job.salaryMax !== null;
-  const salaryOk = !salaryKnown || (job.salaryMax ?? 0) >= options.minSalary;
+  const salary = job.salaryMax ?? 0;
+  const salaryOk = !salaryKnown || salary >= options.minSalary;
+  const payCut = salaryKnown && salary < options.minSalary * SALARY_CUT_RATIO;
+  const heavySkills = totalMonths >= HEAVY_SKILL_COST;
+  const seniorityMismatch = (job.experienceScore ?? 70) < SENIORITY_MISMATCH;
 
-  if (job.score >= options.minScore && salaryOk) {
+  // 方向相关：相邻职能，或分数不算太离谱（说明有部分能力重合）
+  const directionRelated = titleHit || job.score >= 25;
+
+  if (job.score >= options.minScore && salaryOk && !seniorityMismatch && !(titleHit && heavySkills)) {
     return {
       bucket: 'recommended',
-      reason: `匹配分 ${job.score.toFixed(0)}，薪资${salaryKnown ? ` ${job.salaryMax}K` : '未标'}，值得投`,
+      reason: `匹配分 ${job.score.toFixed(0)}，薪资${salaryKnown ? ` ${salary}K` : '未标'}，值得投`,
     };
   }
 
-  if (job.score >= options.minScore && !salaryOk) {
+  const highCost =
+    payCut || seniorityMismatch || (titleHit && heavySkills);
+
+  if (directionRelated && highCost) {
+    const reasons: string[] = [];
+    if (payCut) {
+      const cut = Math.round((1 - salary / options.minSalary) * 100);
+      reasons.push(`薪资 ${salary}K 比目标 ${options.minSalary}K 低 ${cut}%`);
+    }
+    if (titleHit && heavySkills) {
+      reasons.push(`换方向要补 ${job.missingSkills.length} 个技能，约 ${Math.ceil(totalMonths)} 个月`);
+    }
+    if (seniorityMismatch) reasons.push('经验要求偏高，转过去要降级');
+
     return {
       bucket: 'lowValue',
-      reason: `匹配分 ${job.score.toFixed(0)} 够得着，但薪资 ${job.salaryMax}K 低于 ${options.minSalary}K`,
+      reason: `方向能转，但代价大：${reasons.join('；')}`,
     };
   }
 
-  // 分数不够，但方向对：标题相邻职能，或缺失技能多半能快速补
-  if (transferable && job.score >= 25) {
+  if (directionRelated) {
     const why = titleHit
       ? `岗位方向可转（${job.title}）`
-      : `缺口里 ${learnable} 个技能一周内能补`;
+      : learnable >= TRANSFERABLE_LEARNABLE_COUNT
+        ? `缺口里 ${learnable} 个技能一周内能补`
+        : '方向有重合';
     return {
       bucket: 'transferable',
       reason: `匹配分 ${job.score.toFixed(0)} 偏低，但${why}，先留着`,
@@ -85,6 +128,7 @@ export function classifyJob(
 interface MatchRow {
   job_id: number;
   score: number;
+  sub_scores_json: string;
   missing_skills_json: string;
   title: string;
   company: string;
@@ -101,12 +145,23 @@ function parseMissing(raw: string): string[] {
   }
 }
 
+/** 从子分里取经验分；坏数据当作没传。 */
+function parseExperienceScore(raw: string): number | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    const value = (parsed as Record<string, unknown>)['experience'];
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * 生成整理结果。
  *
  * @returns 批次不存在返回 null（由路由转 404）。
- */
-export function buildTriage(
+ */export function buildTriage(
   db: Db,
   analysisId: string,
   options: TriageOptions,
@@ -118,7 +173,7 @@ export function buildTriage(
 
   const rows = db
     .prepare(
-      `select m.job_id, m.score, m.missing_skills_json,
+      `select m.job_id, m.score, m.sub_scores_json, m.missing_skills_json,
               j.title, j.company, j.salary_text, j.salary_max
        from matches m join jobs j on j.id = m.job_id
        where m.analysis_id = ? and j.archived_at = ''
@@ -148,6 +203,7 @@ export function buildTriage(
         salaryMax: row.salary_max,
         score: row.score,
         missingSkills,
+        experienceScore: parseExperienceScore(row.sub_scores_json),
       },
       options,
     );
