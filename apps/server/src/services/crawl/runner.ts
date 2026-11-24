@@ -177,7 +177,12 @@ export function pauseCrawlTask(db: Db, id: string): CrawlTask {
 export function resumeCrawlTask(db: Db, id: string): CrawlTask {
   const task = getCrawlTask(db, id);
   if (!task) throw notFound(`任务 ${id} 不存在`);
-  if (task.status !== 'paused' && task.status !== 'blocked' && task.status !== 'waiting_login') {
+  if (
+    task.status !== 'paused' &&
+    task.status !== 'blocked' &&
+    task.status !== 'waiting_login' &&
+    task.status !== 'idle'
+  ) {
     throw conflict(`任务当前状态是 ${task.status}，不能续爬`);
   }
 
@@ -212,7 +217,16 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
   if (!task) return;
 
   // 登录是独立动作：没登录就直接停，不要开浏览器去撞验证
-  const login = await getLoginStatus();
+  let login: Awaited<ReturnType<typeof getLoginStatus>>;
+  try {
+    login = await getLoginStatus();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(db, taskId, 'failed', message);
+    addLog(db, taskId, 'error', `检查登录状态失败：${message}`);
+    return;
+  }
+
   if (!login.loggedIn) {
     setStatus(db, taskId, 'blocked', '未登录：请先完成扫码登录');
     addLog(db, taskId, 'error', '未登录：请先在「采集」页打开登录窗口完成扫码，再点「我已完成登录」');
@@ -220,9 +234,18 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
   }
 
   addLog(db, taskId, 'info', '连接采集浏览器（裸 CDP）…');
-  const client = await getBrowserClient();
-  const bossSession = await loadBossSession(client);
   setStatus(db, taskId, 'running');
+
+  let bossSession: Awaited<ReturnType<typeof loadBossSession>> | null = null;
+  try {
+    const client = await getBrowserClient();
+    bossSession = await loadBossSession(client);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(db, taskId, 'failed', message);
+    addLog(db, taskId, 'error', `启动采集失败：${message}`);
+    return;
+  }
 
   let fetched = task.fetched;
   let inserted = task.inserted;

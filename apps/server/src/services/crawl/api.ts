@@ -82,7 +82,11 @@ function buildHeaders(session: BossSession, referer: string): Record<string, str
 
 /** 跑接口请求并解析 JSON；非 JSON / 非 200 都给出人话错误。 */
 async function requestJson(url: string, session: BossSession, referer: string): Promise<unknown> {
-  const response = await fetch(url, { headers: buildHeaders(session, referer) });
+  const response = await fetch(url, {
+    headers: buildHeaders(session, referer),
+    // 没有超时的话接口卡住会让整个任务永远停在「第 1 页」
+    signal: AbortSignal.timeout(25_000),
+  });
   const text = await response.text();
 
   if (!response.ok) {

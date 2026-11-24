@@ -9,7 +9,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
-import { closeBrowserContext } from '../services/crawl/browser';
+import { killProfileChrome, resetClient } from '../services/crawl/cdp-client';
 import { getLoginStatus, logoutCrawlSession, openLoginPage, verifyLogin } from '../services/crawl/session';
 import { pollQrLogin, startQrLogin } from '../services/crawl/qr-login';
 import {
@@ -62,7 +62,15 @@ crawlRouter.get('/crawl/tasks', (_req, res) => {
 
 /** POST /api/crawl/browser/close —— 兜底：关掉采集窗口（任务与日志保留）。 */
 crawlRouter.post('/crawl/browser/close', async (_req, res) => {
-  await closeBrowserContext();
+  const db = getDb();
+  // 先把在跑的任务停下来，避免浏览器没了任务还在后台假装跑
+  db.prepare(
+    "update crawl_tasks set status = 'paused', last_error = '手动关闭采集窗口，任务已暂停' where status = 'running'",
+  ).run();
+
+  killProfileChrome();
+  resetClient();
+
   res.json({ ok: true, data: { closed: true } });
 });
 

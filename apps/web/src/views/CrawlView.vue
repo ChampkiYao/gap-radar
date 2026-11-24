@@ -114,7 +114,8 @@ onMounted(async () => {
     if (latest) {
       task.value = latest;
       await loadLogs();
-      if (latest.status === 'running') startPolling();
+      // idle 也要轮询：后端启动浏览器需要几秒，不能第一眼就放弃
+      if (latest.status === 'running' || latest.status === 'idle') startPolling();
     }
   } catch {
     // 首次使用没有历史任务，忽略
@@ -264,7 +265,7 @@ async function start(): Promise<void> {
     logs.value = [];
     lastLogId = 0;
     startPolling();
-    ElMessage.success('任务已启动：请看弹出的 Chrome 窗口，首次需要扫码登录');
+    ElMessage.success('任务已启动：后台会拉起浏览器，进度会自动刷新');
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '启动失败');
   } finally {
@@ -314,11 +315,30 @@ async function poll(): Promise<void> {
     task.value = await fetchCrawlTask(task.value.id);
     await loadLogs();
 
-    if (task.value.status !== 'running') stopPolling();
+    const status = task.value.status;
+    if (status === 'running') {
+      idleTicks = 0;
+      return;
+    }
+
+    // 刚创建时后端还在启动浏览器，状态会短暂是 idle：
+    // 不能立刻停止轮询，否则页面会永远停在 0%。
+    if (status === 'idle') {
+      idleTicks += 1;
+      if (idleTicks > 30) {
+        stopPolling();
+        ElMessage.warning('任务一直没启动：看日志，或点「关闭采集窗口」清理后重试');
+      }
+      return;
+    }
+
+    stopPolling();
   } catch {
     stopPolling();
   }
 }
+
+let idleTicks = 0;
 
 async function loadLogs(): Promise<void> {
   if (!task.value) return;
@@ -357,7 +377,10 @@ function statusText(status: CrawlTask['status']): string {
 async function closeBrowser(): Promise<void> {
   try {
     await closeCrawlBrowser();
-    ElMessage.success('采集窗口已关闭');
+    stopPolling();
+    ElMessage.success('采集窗口已关闭，正在跑的任务已暂停');
+    await loadSession();
+    if (task.value) task.value = await fetchCrawlTask(task.value.id);
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '关闭失败');
   }
@@ -547,6 +570,17 @@ function filterSummary(filters: CrawlFilters): string {
     </el-card>
 
     <el-card v-if="task" shadow="never" class="task-card">
+      <el-alert
+        v-if="task.status === 'idle'"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="idle-alert"
+        title="任务还没真正启动（浏览器可能没起来）"
+      >
+        <el-button size="small" type="primary" @click="resume">点这里重试</el-button>
+        <span class="muted small">如果一直这样，先「关闭采集窗口」清理，再重试</span>
+      </el-alert>
           <template #header>
             <div class="task-head">
               <span>
@@ -667,6 +701,10 @@ function filterSummary(filters: CrawlFilters): string {
 }
 
 .summary-card {
+  margin-bottom: 12px;
+}
+
+.idle-alert {
   margin-bottom: 12px;
 }
 

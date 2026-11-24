@@ -122,11 +122,13 @@ export function launchChrome(port = CDP_PORT): void {
 export function killProfileChrome(): void {
   const browser = resolveBrowser();
   const exe = browser.name === 'edge' ? 'msedge.exe' : 'chrome.exe';
-  const profile = browser.profileDir.replace(/\\/g, '\\\\');
+  // 用 String.Contains 而不是 -like：Windows 路径里的反斜杠在通配符里不是转义符，
+  // 之前把 \ 写成 \\ 反而匹配不到，导致「关闭窗口」无效。
+  const profile = browser.profileDir.replace(/'/g, "''");
 
   const script = [
     "$ErrorActionPreference='SilentlyContinue'",
-    `Get-CimInstance Win32_Process -Filter "Name='${exe}'" | Where-Object { $_.CommandLine -like '*${profile}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
+    `Get-CimInstance Win32_Process -Filter "Name='${exe}'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${profile}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
   ].join('; ');
 
   try {
@@ -213,14 +215,30 @@ let cached: CdpClient | null = null;
 export async function getBrowserClient(): Promise<CdpClient> {
   if (cached) return cached;
 
-  if (!(await probeDebug())) {
-    launchChrome();
-    const deadline = Date.now() + 20_000;
+  const waitForDebug = async (timeoutMs: number): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (await probeDebug()) break;
+      if (await probeDebug()) return true;
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
-    if (!(await probeDebug())) throw upstreamError('Chrome 启动超时（调试口没起来）');
+    return false;
+  };
+
+  if (!(await probeDebug())) {
+    launchChrome();
+    if (!(await waitForDebug(20_000))) {
+      // 常见原因：上次的浏览器进程还占着 profile。清掉再重试一次。
+      killProfileChrome();
+      resetClient();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      launchChrome();
+
+      if (!(await waitForDebug(20_000))) {
+        throw upstreamError(
+          '浏览器启动超时：可能上次的采集窗口还开着并占用 profile，请手动关掉采集窗口后重试',
+        );
+      }
+    }
   }
 
   cached = await CdpClient.connect();
