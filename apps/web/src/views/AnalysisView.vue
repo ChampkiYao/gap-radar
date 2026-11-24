@@ -8,7 +8,13 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { AnalysisDetail, MatchListItem, Resume, ResumeTailorResult } from '@gap/shared';
+import type {
+  AnalysisDetail,
+  CounterfactualResult,
+  MatchListItem,
+  Resume,
+  ResumeTailorResult,
+} from '@gap/shared';
 import type { EChartsOption } from 'echarts';
 import EChart from '@/components/EChart.vue';
 import {
@@ -17,6 +23,7 @@ import {
   deleteAnalysis,
   fetchAnalyses,
   fetchAnalysis,
+  fetchCounterfactual,
   fetchMatches,
   generateGreeting,
 } from '@/api/analyses';
@@ -71,6 +78,35 @@ async function copyTailor(): Promise<void> {
   } catch {
     ElMessage.error('复制失败，请手动选中');
   }
+}
+
+/** 反事实模拟：补技能后的分数。 */
+const counterVisible = ref(false);
+const counterLoading = ref(false);
+const counter = ref<CounterfactualResult | null>(null);
+
+async function openCounter(): Promise<void> {
+  const analysis = current.value;
+  const match = selectedMatch.value;
+  if (!analysis || !match) return;
+
+  counterVisible.value = true;
+  counterLoading.value = true;
+  counter.value = null;
+
+  try {
+    counter.value = await fetchCounterfactual(analysis.id, match.job.id);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '模拟失败');
+  } finally {
+    counterLoading.value = false;
+  }
+}
+
+function learnCostText(cost: number): string {
+  if (cost === 1) return '约 1 周';
+  if (cost === 2) return '约 1 个月';
+  return '约 3 个月';
 }
 
 /** 用招呼语专用温度重新生成。 */
@@ -573,6 +609,9 @@ function statusText(status: AnalysisDetail['status']): string {
         <div class="dialog-section">
           <div class="section-label">
             建议
+            <el-button text type="primary" size="small" :loading="counterLoading" @click="openCounter">
+              反事实
+            </el-button>
             <el-button text type="primary" size="small" :loading="tailorLoading" @click="openTailor">
               简历改写
             </el-button>
@@ -631,6 +670,44 @@ function statusText(status: AnalysisDetail['status']): string {
         </template>
       </div>
     </el-dialog>
+
+    <el-dialog v-model="counterVisible" title="补技能能到多少分" width="620px">
+      <div v-loading="counterLoading" class="counter-box">
+        <template v-if="counter">
+          <el-alert
+            :title="`当前 ${counter.currentScore} 分；补齐所有缺口约 ${counter.allDone.newScore} 分（+${counter.allDone.delta}）`"
+            type="info"
+            :closable="false"
+            show-icon
+          />
+
+          <el-table :data="counter.options" size="small" class="counter-table">
+            <el-table-column prop="skill" label="补这个技能" />
+            <el-table-column label="学习成本" width="110">
+              <template #default="{ row }: { row: CounterfactualResult['options'][number] }">
+                {{ learnCostText(row.learnCost) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="新分数" width="90" align="center">
+              <template #default="{ row }: { row: CounterfactualResult['options'][number] }">
+                {{ row.newScore.toFixed(1) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="提升" width="90" align="center">
+              <template #default="{ row }: { row: CounterfactualResult['options'][number] }">
+                <el-tag :type="row.delta > 0 ? 'success' : 'info'" effect="light">
+                  +{{ row.delta.toFixed(1) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div class="muted small counter-note">
+            线性推演：技能子分占 40% 权重，补一个缺口按缺口数量均摊提升空间。用于比较「学什么最值」，不是精确预测。
+          </div>
+        </template>
+      </div>
+    </el-dialog>
   </section>
 </template>
 
@@ -656,6 +733,18 @@ function statusText(status: AnalysisDetail['status']): string {
 
 .tailor-box {
   min-height: 160px;
+}
+
+.counter-box {
+  min-height: 120px;
+}
+
+.counter-table {
+  margin-top: 12px;
+}
+
+.counter-note {
+  margin-top: 10px;
 }
 
 .coverage {

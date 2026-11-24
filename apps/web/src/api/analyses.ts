@@ -2,7 +2,7 @@
  * 匹配批次接口封装。
  */
 
-import type { AnalysisDetail, MatchListItem } from '@gap/shared';
+import type { AnalysisDetail, CounterfactualResult, MatchListItem } from '@gap/shared';
 import { get, post, request } from './client';
 
 /** 创建批次的参数。 */
@@ -50,6 +50,14 @@ export function fetchMatches(
   limit = 100,
 ): Promise<{ items: MatchListItem[] }> {
   return get<{ items: MatchListItem[] }>(`/analyses/${id}/matches?limit=${limit}`);
+}
+
+/** 反事实：补某个技能后的分数推演。 */
+export function fetchCounterfactual(
+  analysisId: string,
+  jobId: number,
+): Promise<CounterfactualResult> {
+  return get<CounterfactualResult>(`/analyses/${analysisId}/matches/${jobId}/counterfactual`);
 }
 
 /** 招呼语单独生成（使用设置里的招呼语温度）。 */

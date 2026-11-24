@@ -266,6 +266,22 @@ export interface DailyBrief {
   lastResult: string;
 }
 
+/** 反事实：补某个技能后的分数推演。 */
+export interface CounterfactualOption {
+  skill: string;
+  /** 1=一周，2=一个月，4=一个季度。 */
+  learnCost: number;
+  newScore: number;
+  delta: number;
+}
+
+export interface CounterfactualResult {
+  currentScore: number;
+  subScores: SubScores;
+  options: CounterfactualOption[];
+  allDone: { newScore: number; delta: number };
+}
+
 /** 投递状态。 */
 export type ApplicationStatus =
   | 'todo'

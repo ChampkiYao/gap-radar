@@ -13,6 +13,7 @@ import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { cancelAnalysis, createAnalysis, runAnalysis } from '../services/analysis/runner';
 import { generateGreeting } from '../services/analysis/greeting';
+import { simulateCounterfactual } from '../services/analysis/counterfactual';
 import { getLlmSettings } from '../services/settings/store';
 
 export const analysesRouter: Router = Router();
@@ -221,6 +222,17 @@ analysesRouter.get('/analyses/:id/matches', (req, res) => {
     .all(req.params.id, limit, offset) as unknown as MatchRow[];
 
   res.json({ ok: true, data: { items: rows.map((row) => mapMatch(row, req.params.id)) } });
+});
+
+/** GET /api/analyses/:id/matches/:jobId/counterfactual —— 补技能后的分数推演。 */
+analysesRouter.get('/analyses/:id/matches/:jobId/counterfactual', (req, res) => {
+  const jobId = Number(req.params['jobId']);
+  if (!Number.isInteger(jobId) || jobId <= 0) throw badRequest('jobId 不合法');
+
+  res.json({
+    ok: true,
+    data: simulateCounterfactual(getDb(), String(req.params['id']), jobId),
+  });
 });
 
 /** POST /api/analyses/:id/matches/:jobId/greeting —— 用招呼语专用温度生成/重新生成。 */
