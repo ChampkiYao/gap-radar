@@ -375,12 +375,22 @@ export interface AnalysisDetail extends Analysis {
 }
 
 /** LLM 配置的前端可见形态（永远不含 key 原文）。 */
+/** 服务商返回的可用模型。 */
+export interface LlmModelInfo {
+  id: string;
+  name: string;
+  contextWindow: number | null;
+  /** 该模型支持的推理强度（如 low/high/max）。 */
+  effortLevels: string[];
+  defaultEffort: string | null;
+}
+
 export interface LlmSettingsPublic {
   baseUrl: string;
   model: string;
   temperature: number;
-  /** 推理强度；空 = 不发送该参数（DeepSeek 官方不支持）。 */
-  reasoningEffort: '' | 'low' | 'medium' | 'high';
+  /** 推理强度；空 = 不发送该参数。 */
+  reasoningEffort: '' | 'low' | 'medium' | 'high' | 'max';
   apiKeySet: boolean;
   /** key 来自页面设置还是 .env。 */
   apiKeySource: 'db' | 'env' | 'none';

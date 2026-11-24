@@ -20,7 +20,7 @@ const storedSchema = z.object({
   model: z.string().optional(),
   apiKey: z.string().optional(),
   temperature: z.number().min(0).max(2).optional(),
-  reasoningEffort: z.enum(['', 'low', 'medium', 'high']).optional(),
+  reasoningEffort: z.enum(['', 'low', 'medium', 'high', 'max']).optional(),
 });
 
 type StoredLlmSettings = z.infer<typeof storedSchema>;
@@ -31,7 +31,7 @@ export interface LlmSettings {
   model: string;
   apiKey: string;
   temperature: number;
-  reasoningEffort: '' | 'low' | 'medium' | 'high';
+  reasoningEffort: '' | 'low' | 'medium' | 'high' | 'max';
   timeoutMs: number;
 }
 
@@ -80,7 +80,7 @@ export function saveLlmSettings(
     baseUrl?: string;
     model?: string;
     temperature?: number;
-    reasoningEffort?: '' | 'low' | 'medium' | 'high';
+    reasoningEffort?: '' | 'low' | 'medium' | 'high' | 'max';
     apiKey?: string | 'clear';
   },
 ): LlmSettings {

@@ -8,7 +8,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/client';
-import { badRequest } from '../lib/errors';
+import { badRequest, upstreamError } from '../lib/errors';
 import { chatJson } from '../services/llm/client';
 import {
   getGreetingPrompt,
@@ -24,8 +24,24 @@ const updateSchema = z.object({
   baseUrl: z.string().trim().min(1).max(300).optional(),
   model: z.string().trim().min(1).max(100).optional(),
   temperature: z.coerce.number().min(0).max(2).optional(),
-  reasoningEffort: z.enum(['', 'low', 'medium', 'high']).optional(),
+  reasoningEffort: z.enum(['', 'low', 'medium', 'high', 'max']).optional(),
   apiKey: z.union([z.string().max(300), z.literal('clear')]).optional(),
+});
+
+const modelListSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().optional(),
+      context_window: z.number().optional(),
+      effort: z
+        .object({
+          supported_levels: z.array(z.string()).optional(),
+          default_level: z.string().optional(),
+        })
+        .optional(),
+    }),
+  ),
 });
 
 /** GET /api/settings/llm */
@@ -43,6 +59,38 @@ settingsRouter.put('/settings/llm', (req, res) => {
   const db = getDb();
   const settings = saveLlmSettings(db, parsed.data);
   res.json({ ok: true, data: toPublicLlmSettings(db, settings) });
+});
+
+/** GET /api/settings/llm/models —— 从服务商拉真实可用模型列表。 */
+settingsRouter.get('/settings/llm/models', async (_req, res) => {
+  const settings = getLlmSettings(getDb());
+  const url = `${settings.baseUrl.replace(/\/+$/, '')}/models`;
+
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${settings.apiKey}` },
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+
+  if (!response || !response.ok) {
+    throw upstreamError(
+      `拉模型列表失败（HTTP ${response?.status ?? '网络错误'}）：检查接口地址与 Key`,
+    );
+  }
+
+  const payload: unknown = await response.json().catch(() => null);
+  const parsed = modelListSchema.safeParse(payload);
+  if (!parsed.success) throw upstreamError('模型列表格式不认识');
+
+  res.json({
+    ok: true,
+    data: parsed.data.data.map((model) => ({
+      id: model.id,
+      name: model.name ?? model.id,
+      contextWindow: model.context_window ?? null,
+      effortLevels: model.effort?.supported_levels ?? [],
+      defaultEffort: model.effort?.default_level ?? null,
+    })),
+  });
 });
 
 /** POST /api/settings/llm/test —— 真发一次最小请求，验证 key / 地址 / 模型名。 */
