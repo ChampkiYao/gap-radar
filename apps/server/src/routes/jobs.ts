@@ -10,7 +10,7 @@ import { importJobsSchema, jobQuerySchema, manualJobSchema } from '@gap/shared';
 import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
-import { archiveJobs, archiveStale, stalePreview } from '../services/jobs/archive';
+import { archiveJobs, archiveStale, restoreJobs, stalePreview } from '../services/jobs/archive';
 import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
 import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
@@ -71,6 +71,15 @@ jobsRouter.get('/jobs/stale', (req, res) => {
     throw badRequest('days 必须是 1-365 的整数');
   }
   res.json({ ok: true, data: stalePreview(getDb(), days) });
+});
+
+/** POST /api/jobs/restore —— 从回收站恢复岗位。 */
+jobsRouter.post('/jobs/restore', (req, res) => {
+  const parsed = archiveSchema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('jobIds 不合法', parsed.error.issues);
+
+  const restored = restoreJobs(getDb(), parsed.data.jobIds);
+  res.json({ ok: true, data: { restored } });
 });
 
 /** POST /api/jobs/stale/archive —— 归档过期岗位。 */

@@ -22,8 +22,11 @@ interface WhereParts {
 
 /** 把筛选条件翻译成 WHERE 片段（命名参数防注入）。 */
 function buildWhere(query: JobQuery): WhereParts {
-  // 归档岗位（过期清理 / 整理）默认不参与列表、筛选与匹配
-  const conditions: string[] = ["j.archived_at = ''", blacklistSql()];
+  // 归档岗位默认不参与列表、筛选与匹配；archived=true 时反过来只看回收站
+  const conditions: string[] = [
+    query.archived ? "j.archived_at <> ''" : "j.archived_at = ''",
+    ...(query.archived ? [] : [blacklistSql()]),
+  ];
   const params: Record<string, unknown> = {};
 
   if (query.q) {

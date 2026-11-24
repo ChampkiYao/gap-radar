@@ -5,9 +5,15 @@
  * 页面自己不做数据请求，全部走 store —— 这样「筛选条件跨页面保留」是免费的。
  */
 import { computed, onMounted, reactive, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import type { InterviewGuide, JobListItem, ManualDraft, Resume } from '@gap/shared';
-import { createManualJob, importJobs, parseManualJd } from '@/api/jobs';
+import {
+  archiveJobs,
+  createManualJob,
+  importJobs,
+  parseManualJd,
+  restoreJobs,
+} from '@/api/jobs';
 import { fetchResumes } from '@/api/resumes';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { useJobsStore } from '@/stores/jobs';
@@ -15,6 +21,79 @@ import { useJobsStore } from '@/stores/jobs';
 const store = useJobsStore();
 const fileInput = ref<HTMLInputElement | null>(null);
 const importing = ref(false);
+
+/** 手动归档 / 恢复。 */
+const selectedIds = ref<number[]>([]);
+
+function onSelectionChange(rows: JobListItem[]): void {
+  selectedIds.value = rows.map((row) => row.id);
+}
+
+async function archiveOne(row: JobListItem): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `归档「${row.title}」？归档后默认不再出现在列表和匹配里，可在「回收站」恢复。`,
+      '归档岗位',
+      { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+
+  try {
+    await archiveJobs([row.id]);
+    ElMessage.success('已归档');
+    await store.load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '归档失败');
+  }
+}
+
+async function restoreOne(row: JobListItem): Promise<void> {
+  try {
+    await restoreJobs([row.id]);
+    ElMessage.success('已恢复');
+    await store.load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '恢复失败');
+  }
+}
+
+async function archiveSelected(): Promise<void> {
+  if (selectedIds.value.length === 0) return;
+
+  try {
+    await ElMessageBox.confirm(
+      `归档选中的 ${selectedIds.value.length} 个岗位？归档后可在「回收站」恢复。`,
+      '批量归档',
+      { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+
+  try {
+    const result = await archiveJobs(selectedIds.value);
+    ElMessage.success(`已归档 ${result.archived} 个`);
+    selectedIds.value = [];
+    await store.load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '归档失败');
+  }
+}
+
+async function restoreSelected(): Promise<void> {
+  if (selectedIds.value.length === 0) return;
+
+  try {
+    const result = await restoreJobs(selectedIds.value);
+    ElMessage.success(`已恢复 ${result.restored} 个`);
+    selectedIds.value = [];
+    await store.load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '恢复失败');
+  }
+}
 
 /** 手动粘贴 JD 的弹窗状态。 */
 const manualVisible = ref(false);
@@ -324,6 +403,27 @@ async function saveManual(): Promise<void> {
         </el-select>
         <el-button type="primary" @click="store.applyFilters()">查询</el-button>
         <el-button @click="store.resetFilters()">重置</el-button>
+        <el-checkbox v-model="store.query.archived" @change="store.applyFilters()">
+          回收站（已归档）
+        </el-checkbox>
+        <el-button
+          v-if="!store.query.archived"
+          :disabled="selectedIds.length === 0"
+          type="danger"
+          plain
+          @click="archiveSelected"
+        >
+          批量归档{{ selectedIds.length > 0 ? `（${selectedIds.length}）` : '' }}
+        </el-button>
+        <el-button
+          v-else
+          :disabled="selectedIds.length === 0"
+          type="primary"
+          plain
+          @click="restoreSelected"
+        >
+          批量恢复{{ selectedIds.length > 0 ? `（${selectedIds.length}）` : '' }}
+        </el-button>
         <span class="salary-hint">{{ salaryHint }}</span>
       </div>
     </el-card>
@@ -338,7 +438,9 @@ async function saveManual(): Promise<void> {
         stripe
         class="jobs-table"
         @row-click="onRowClick"
+        @selection-change="onSelectionChange"
       >
+        <el-table-column type="selection" width="44" />
         <el-table-column label="岗位 / 公司" min-width="260">
           <template #default="{ row }: { row: JobListItem }">
             <div class="job-title">{{ row.title }}</div>
@@ -400,6 +502,20 @@ async function saveManual(): Promise<void> {
         <el-table-column label="抓取" width="110" align="right">
           <template #default="{ row }: { row: JobListItem }">
             <span class="small muted mono-num">{{ formatDate(row.fetchedAt) }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="操作" width="80" align="center">
+          <template #default="{ row }: { row: JobListItem }">
+            <el-button
+              v-if="!store.query.archived"
+              link
+              type="danger"
+              @click.stop="archiveOne(row)"
+            >
+              归档
+            </el-button>
+            <el-button v-else link type="primary" @click.stop="restoreOne(row)">恢复</el-button>
           </template>
         </el-table-column>
       </el-table>

@@ -28,6 +28,23 @@ export function archiveJobs(db: Db, ids: number[]): number {
   return run(ids);
 }
 
+/** 从回收站恢复岗位，返回实际恢复数量。 */
+export function restoreJobs(db: Db, ids: number[]): number {
+  if (ids.length === 0) return 0;
+
+  const statement = db.prepare("update jobs set archived_at = '' where id = ? and archived_at <> ''");
+
+  const run = db.transaction((list: number[]) => {
+    let changed = 0;
+    for (const id of list) {
+      changed += Number(statement.run(id).changes > 0);
+    }
+    return changed;
+  });
+
+  return run(ids);
+}
+
 /** 预览「多少天没更新过」的岗位。 */
 export function stalePreview(db: Db, days: number): StalePreview {
   const cutoff = `-${days} days`;

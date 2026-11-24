@@ -26,6 +26,8 @@ export interface JobListParams {
   salaryMin?: number;
   salaryMax?: number;
   onlyUnmatched?: boolean;
+  /** true = 只看回收站（已归档）。 */
+  archived?: boolean;
   page: number;
   pageSize: number;
   sort: 'salary_desc' | 'fetched_desc' | 'score_desc';
@@ -41,6 +43,7 @@ function buildQuery(params: JobListParams): string {
   if (params.salaryMin !== undefined) search.set('salaryMin', String(params.salaryMin));
   if (params.salaryMax !== undefined) search.set('salaryMax', String(params.salaryMax));
   if (params.onlyUnmatched) search.set('onlyUnmatched', 'true');
+  if (params.archived) search.set('archived', 'true');
   search.set('page', String(params.page));
   search.set('pageSize', String(params.pageSize));
   search.set('sort', params.sort);
@@ -85,6 +88,11 @@ export function fetchTriage(params: {
 /** 归档岗位（软删除）。 */
 export function archiveJobs(jobIds: number[]): Promise<{ archived: number }> {
   return post<{ archived: number }>('/jobs/archive', { jobIds });
+}
+
+/** 从回收站恢复。 */
+export function restoreJobs(jobIds: number[]): Promise<{ restored: number }> {
+  return post<{ restored: number }>('/jobs/restore', { jobIds });
 }
 
 /** 预览过期岗位。 */

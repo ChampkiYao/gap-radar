@@ -83,6 +83,11 @@ export const jobQuerySchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /** true = 只看已归档（回收站）。 */
+  archived: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   /** 来源筛选：不传表示全部。 */
   source: z.enum(['boss', 'manual']).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
