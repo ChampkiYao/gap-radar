@@ -11,6 +11,12 @@ import { getDb } from '../db/client';
 import { badRequest, upstreamError } from '../lib/errors';
 import { chatJson } from '../services/llm/client';
 import {
+  getDailyBrief,
+  getDailySettings,
+  runDailyNow,
+  saveDailySettings,
+} from '../services/daily/scheduler';
+import {
   getGreetingPrompt,
   getLlmSettings,
   saveGreetingPrompt,
@@ -117,8 +123,43 @@ settingsRouter.post('/settings/llm/test', async (_req, res) => {
   });
 });
 
-/** GET /api/settings/greeting —— 自定义招呼语提示词。 */
-settingsRouter.get('/settings/greeting', (_req, res) => {
+const dailySchema = z.object({
+  enabled: z.boolean().optional(),
+  time: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, '时间格式应为 HH:mm')
+    .optional(),
+  keyword: z.string().trim().min(1).max(50).optional(),
+  city: z.string().trim().min(1).max(50).optional(),
+  maxPages: z.coerce.number().int().min(1).max(10).optional(),
+  match: z.boolean().optional(),
+});
+
+/** GET /api/settings/daily —— 每日自动采集配置。 */
+settingsRouter.get('/settings/daily', (_req, res) => {
+  res.json({ ok: true, data: getDailySettings(getDb()) });
+});
+
+/** PUT /api/settings/daily */
+settingsRouter.put('/settings/daily', (req, res) => {
+  const parsed = dailySchema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('每日采集配置不合法', parsed.error.issues);
+
+  res.json({ ok: true, data: saveDailySettings(getDb(), parsed.data) });
+});
+
+/** GET /api/daily/brief —— 今日简报。 */
+settingsRouter.get('/daily/brief', (_req, res) => {
+  res.json({ ok: true, data: getDailyBrief(getDb()) });
+});
+
+/** POST /api/daily/run —— 立即跑一次（手动触发，不受开关限制）。 */
+settingsRouter.post('/daily/run', async (_req, res) => {
+  const message = await runDailyNow(getDb());
+  res.json({ ok: true, data: { message } });
+});
+
+/** GET /api/settings/greeting —— 自定义招呼语提示词。 */settingsRouter.get('/settings/greeting', (_req, res) => {
   res.json({ ok: true, data: { prompt: getGreetingPrompt(getDb()) } });
 });
 

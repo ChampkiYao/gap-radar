@@ -5,14 +5,27 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { OverviewData } from '@gap/shared';
+import type { DailyBrief, OverviewData } from '@gap/shared';
 import { fetchOverview } from '@/api/overview';
+import { fetchDailyBrief } from '@/api/settings';
 
 const router = useRouter();
 const data = ref<OverviewData | null>(null);
+const brief = ref<DailyBrief | null>(null);
 const loading = ref(false);
 
-onMounted(load);
+onMounted(async () => {
+  await load();
+  void loadBrief();
+});
+
+async function loadBrief(): Promise<void> {
+  try {
+    brief.value = await fetchDailyBrief();
+  } catch {
+    brief.value = null;
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -41,6 +54,29 @@ function tierType(tier: string): 'danger' | 'warning' | 'info' {
         <el-button @click="load">刷新</el-button>
       </div>
     </header>
+
+    <el-card v-if="brief" shadow="never" class="brief-card">
+      <template #header>
+        <div class="brief-head">
+          <span>今日简报</span>
+          <span class="muted small">
+            今天新增 {{ brief.newCount }} 个岗位，其中 {{ brief.highScoreCount }} 个 ≥ 80 分
+          </span>
+        </div>
+      </template>
+
+      <div v-for="job in brief.jobs.slice(0, 5)" :key="job.id" class="brief-item">
+        <span class="brief-score">{{ job.score === null ? '—' : job.score.toFixed(0) }}</span>
+        <span>{{ job.title }} · {{ job.company }}</span>
+        <span class="muted small">{{ job.salaryText || '薪资未标' }}</span>
+      </div>
+
+      <div v-if="brief.jobs.length === 0" class="muted small">今天还没有新岗位</div>
+
+      <div v-if="brief.dueFollowUps.length > 0" class="brief-due">
+        待跟进：{{ brief.dueFollowUps.map((item) => item.title).join('、') }}
+      </div>
+    </el-card>
 
     <el-row :gutter="16" class="stats">
       <el-col :span="6">
@@ -133,6 +169,39 @@ function tierType(tier: string): 'danger' | 'warning' | 'info' {
 </template>
 
 <style scoped>
+.brief-card {
+  margin-bottom: 16px;
+}
+
+.brief-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.brief-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.brief-score {
+  min-width: 34px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+
+.brief-due {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--el-color-warning);
+}
+
 .head-actions {
   margin-left: auto;
 }

@@ -4,7 +4,7 @@
  * 注意：响应里没有 key 原文，只有 apiKeySet；保存时传空字符串表示「不改」。
  */
 
-import type { LlmModelInfo, LlmSettingsPublic } from '@gap/shared';
+import type { DailyBrief, DailySettings, LlmModelInfo, LlmSettingsPublic } from '@gap/shared';
 import { get, post, request } from './client';
 
 /** 连通性测试结果。 */
@@ -49,6 +49,28 @@ export function testLlm(): Promise<LlmTestResult> {
 /** 自定义招呼语提示词。 */
 export function fetchGreetingPrompt(): Promise<{ prompt: string }> {
   return get<{ prompt: string }>('/settings/greeting');
+}
+
+/** 每日自动采集配置。 */
+export function fetchDailySettings(): Promise<DailySettings> {
+  return get<DailySettings>('/settings/daily');
+}
+
+export function saveDailySettings(patch: Partial<DailySettings>): Promise<DailySettings> {
+  return request<DailySettings>('/settings/daily', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });
+}
+
+/** 今日简报。 */
+export function fetchDailyBrief(): Promise<DailyBrief> {
+  return get<DailyBrief>('/daily/brief');
+}
+
+/** 立即跑一次（手动触发）。 */
+export function runDaily(): Promise<{ message: string }> {
+  return post<{ message: string }>('/daily/run', {});
 }
 
 export function saveGreetingPrompt(prompt: string): Promise<{ prompt: string }> {

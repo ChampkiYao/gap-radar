@@ -6,11 +6,14 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { BlacklistRule, LlmModelInfo, LlmSettingsPublic } from '@gap/shared';
+import type { BlacklistRule, DailySettings, LlmModelInfo, LlmSettingsPublic } from '@gap/shared';
 import {
+  fetchDailySettings,
   fetchGreetingPrompt,
   fetchLlmModels,
   fetchLlmSettings,
+  runDaily as triggerDaily,
+  saveDailySettings,
   saveGreetingPrompt,
   saveLlmSettings,
   testLlm,
@@ -73,13 +76,60 @@ const testResult = ref<LlmTestResult | null>(null);
 const greeting = ref('');
 const savingGreeting = ref(false);
 
+/** 每日自动采集（默认关闭）。 */
+const daily = ref<DailySettings>({
+  enabled: false,
+  time: '09:00',
+  keyword: '前端',
+  city: '深圳',
+  maxPages: 2,
+  match: true,
+  lastRunAt: '',
+  lastResult: '',
+});
+const dailySaving = ref(false);
+const dailyRunning = ref(false);
+
+async function loadDaily(): Promise<void> {
+  try {
+    daily.value = await fetchDailySettings();
+  } catch {
+    // 读取失败用默认值（保持关闭）
+  }
+}
+
+async function saveDaily(): Promise<void> {
+  dailySaving.value = true;
+  try {
+    daily.value = await saveDailySettings(daily.value);
+    ElMessage.success('已保存，下一分钟起按设置生效');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    dailySaving.value = false;
+  }
+}
+
+async function runDailyNow(): Promise<void> {
+  dailyRunning.value = true;
+  try {
+    const result = await triggerDaily();
+    ElMessage.success(result.message);
+    await loadDaily();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '运行失败');
+  } finally {
+    dailyRunning.value = false;
+  }
+}
+
 /** 黑名单。 */
 const rules = ref<BlacklistRule[]>([]);
 const newRule = ref<{ type: 'company' | 'keyword'; value: string }>({ type: 'company', value: '' });
 
 onMounted(async () => {
   await load();
-  await Promise.all([loadGreeting(), loadRules()]);
+  await Promise.all([loadGreeting(), loadRules(), loadDaily()]);
 });
 
 async function loadGreeting(): Promise<void> {
@@ -361,6 +411,65 @@ async function runTest(): Promise<void> {
             <el-switch :model-value="rule.enabled" size="small" @change="toggleRule(rule.id)" />
             <el-button text type="danger" size="small" @click="removeRule(rule.id)">删除</el-button>
           </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="16" class="second-row">
+      <el-col :span="24">
+        <el-card shadow="never">
+          <template #header>
+            <div class="card-head">
+              <span>每日自动采集 + 简报</span>
+              <span class="muted small">默认关闭；打开后每天到点自动采集并匹配新岗位</span>
+            </div>
+          </template>
+
+          <el-form label-width="120px" label-position="left">
+            <el-form-item label="启用定时采集">
+              <el-switch v-model="daily.enabled" />
+              <span class="muted small">关闭时不会自动跑；「立即运行」仍可手动触发</span>
+            </el-form-item>
+            <el-form-item label="每天时间">
+              <el-time-picker
+                v-model="daily.time"
+                format="HH:mm"
+                value-format="HH:mm"
+                placeholder="09:00"
+                style="width: 140px"
+              />
+            </el-form-item>
+            <el-form-item label="关键词">
+              <el-input v-model="daily.keyword" placeholder="前端" style="width: 240px" />
+            </el-form-item>
+            <el-form-item label="城市">
+              <el-input v-model="daily.city" placeholder="深圳" style="width: 160px" />
+            </el-form-item>
+            <el-form-item label="最多页数">
+              <el-input-number v-model="daily.maxPages" :min="1" :max="10" />
+            </el-form-item>
+            <el-form-item label="采集后自动匹配">
+              <el-switch v-model="daily.match" />
+            </el-form-item>
+
+            <el-form-item>
+              <el-button type="primary" :loading="dailySaving" @click="saveDaily">保存</el-button>
+              <el-button :loading="dailyRunning" @click="runDailyNow">立即运行一次</el-button>
+            </el-form-item>
+          </el-form>
+
+          <el-alert
+            v-if="daily.lastResult"
+            :title="`最近一次：${daily.lastResult}`"
+            :description="
+              daily.lastRunAt
+                ? new Date(daily.lastRunAt).toLocaleString('zh-CN', { hour12: false })
+                : ''
+            "
+            type="info"
+            :closable="false"
+            show-icon
+          />
         </el-card>
       </el-col>
     </el-row>

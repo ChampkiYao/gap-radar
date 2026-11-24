@@ -236,6 +236,36 @@ export interface ResumeTailorResult {
   tips: string[];
 }
 
+/** 每日自动采集与简报配置。 */
+export interface DailySettings {
+  enabled: boolean;
+  /** 本地时间 HH:mm。 */
+  time: string;
+  keyword: string;
+  city: string;
+  maxPages: number;
+  /** 采集完是否自动匹配新岗位。 */
+  match: boolean;
+  lastRunAt: string;
+  lastResult: string;
+}
+
+/** 今日简报。 */
+export interface DailyBrief {
+  newCount: number;
+  highScoreCount: number;
+  jobs: Array<{
+    id: number;
+    title: string;
+    company: string;
+    salaryText: string;
+    score: number | null;
+  }>;
+  dueFollowUps: Array<{ jobId: number; title: string; company: string; followUpAt: string }>;
+  lastRunAt: string;
+  lastResult: string;
+}
+
 /** 投递状态。 */
 export type ApplicationStatus =
   | 'todo'

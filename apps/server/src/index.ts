@@ -13,6 +13,7 @@ import { ApiError } from './lib/errors';
 import { closeDb, getDb } from './db/client';
 import { markInterruptedAnalyses } from './services/analysis/runner';
 import { markInterruptedCrawlTasks } from './services/crawl/runner';
+import { startDailyScheduler } from './services/daily/scheduler';
 import { env, hasLlmKey, REPO_ROOT } from './env';
 import { apiRouter } from './routes';
 
@@ -72,6 +73,8 @@ const db = getDb();
 markInterruptedAnalyses(db);
 // 采集任务的浏览器已随进程退出，同样标成 paused，等用户点「续爬」。
 markInterruptedCrawlTasks(db);
+// 每日自动采集：默认关闭，只有设置页打开后才生效
+startDailyScheduler(db);
 
 const server = app.listen(env.PORT, '127.0.0.1', () => {
   console.log(`[gap-radar] API   http://127.0.0.1:${env.PORT}/api/health`);
