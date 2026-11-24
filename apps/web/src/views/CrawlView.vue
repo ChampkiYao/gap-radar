@@ -26,9 +26,12 @@ import {
   logoutCrawlSession,
   openCrawlLogin,
   pauseCrawlTask,
+  pollQrLogin,
   resumeCrawlTask,
+  startQrLogin,
   verifyCrawlLogin,
 } from '@/api/crawl';
+import type { QrLoginStatus } from '@/api/crawl';
 
 const CITIES = ['深圳', '广州', '上海', '北京', '杭州', '成都', '武汉', '南京', '西安', '苏州'];
 
@@ -57,14 +60,33 @@ const session = ref<CrawlLoginStatus | null>(null);
 const sessionLoading = ref(false);
 const openingLogin = ref(false);
 
+/** 页面内扫码登录。 */
+const qrVisible = ref(false);
+const qrImage = ref('');
+const qrStatus = ref<QrLoginStatus>('waiting');
+const qrMessage = ref('');
+const qrLoading = ref(false);
+let qrTimer: number | null = null;
+
 let timer: number | null = null;
 let lastLogId = 0;
 
 const running = computed(() => task.value?.status === 'running');
 
+/** 扫码状态文案。 */
+const qrStatusText = computed(() => {
+  const map: Record<QrLoginStatus, string> = {
+    waiting: '请用 BOSS App 扫码',
+    scanned: '已扫码，请在手机上确认',
+    confirmed: '登录成功',
+    expired: '二维码已过期',
+    failed: '登录失败',
+  };
+  return map[qrStatus.value];
+});
+
 /** 细粒度进度：整页完成 + 当前页内条数，避免一页跑两分钟进度条不动。 */
-const crawlPercent = computed(() => {
-  const current = task.value;
+const crawlPercent = computed(() => {  const current = task.value;
   if (!current) return 0;
 
   const fraction =
@@ -133,6 +155,61 @@ async function confirmLogin(): Promise<void> {
   }
 }
 
+/** 打开页面内扫码登录。 */
+async function openQrLogin(): Promise<void> {
+  qrVisible.value = true;
+  qrLoading.value = true;
+  qrStatus.value = 'waiting';
+  qrMessage.value = '';
+
+  try {
+    const start = await startQrLogin();
+    qrImage.value = start.imageDataUrl;
+    startQrPolling();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成二维码失败');
+    qrVisible.value = false;
+  } finally {
+    qrLoading.value = false;
+  }
+}
+
+function startQrPolling(): void {
+  stopQrPolling();
+  qrTimer = window.setInterval(() => {
+    void pollQr();
+  }, 2000);
+  void pollQr();
+}
+
+function stopQrPolling(): void {
+  if (qrTimer !== null) {
+    window.clearInterval(qrTimer);
+    qrTimer = null;
+  }
+}
+
+async function pollQr(): Promise<void> {
+  try {
+    const result = await pollQrLogin();
+    qrStatus.value = result.status;
+    qrMessage.value = result.message ?? '';
+
+    if (result.status === 'confirmed') {
+      stopQrPolling();
+      await loadSession();
+      ElMessage.success('扫码登录成功');
+      qrVisible.value = false;
+    }
+
+    if (result.status === 'expired' || result.status === 'failed') {
+      stopQrPolling();
+    }
+  } catch {
+    stopQrPolling();
+  }
+}
+
 /** 退出登录：关窗口 + 清 profile。 */
 async function logout(): Promise<void> {
   try {
@@ -154,7 +231,10 @@ async function logout(): Promise<void> {
   }
 }
 
-onUnmounted(stopPolling);
+onUnmounted(() => {
+  stopPolling();
+  stopQrPolling();
+});
 
 async function start(): Promise<void> {
   if (form.keyword.trim().length === 0) {
@@ -329,7 +409,8 @@ function filterSummary(filters: CrawlFilters): string {
           登录一次即可；登录态存在 data/pw-profile。扫码后点「我已完成登录」。
         </span>
         <div class="session-actions">
-          <el-button type="primary" :loading="openingLogin" @click="openLogin">打开登录窗口</el-button>
+          <el-button type="primary" @click="openQrLogin">扫码登录</el-button>
+          <el-button :loading="openingLogin" @click="openLogin">打开登录窗口</el-button>
           <el-button :loading="sessionLoading" @click="confirmLogin">我已完成登录</el-button>
           <el-button :loading="sessionLoading" @click="loadSession">刷新状态</el-button>
           <el-button v-if="session?.browserOpen || session?.loggedIn" @click="logout">退出登录</el-button>
@@ -340,6 +421,21 @@ function filterSummary(filters: CrawlFilters): string {
         当前窗口地址：{{ session.finalUrl }}
       </div>
     </el-card>
+
+    <el-dialog v-model="qrVisible" title="扫码登录 BOSS" width="360px" @closed="stopQrPolling">
+      <div v-loading="qrLoading" class="qr-box">
+        <img v-if="qrImage" :src="qrImage" alt="BOSS 登录二维码" class="qr-img" />        <div class="qr-status">{{ qrStatusText }}</div>
+        <div v-if="qrMessage" class="muted small">{{ qrMessage }}</div>
+        <el-button
+          v-if="qrStatus === 'expired' || qrStatus === 'failed'"
+          type="primary"
+          @click="openQrLogin"
+        >
+          刷新二维码
+        </el-button>
+        <div class="muted small">用手机 BOSS App 扫码并在手机上确认即可</div>
+      </div>
+    </el-dialog>
 
     <el-row :gutter="16">
       <el-col :span="8">
@@ -571,6 +667,26 @@ function filterSummary(filters: CrawlFilters): string {
 .session-url {
   margin-top: 8px;
   word-break: break-all;
+}
+
+.qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 280px;
+}
+
+.qr-img {
+  width: 240px;
+  height: 240px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.qr-status {
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .task-head {

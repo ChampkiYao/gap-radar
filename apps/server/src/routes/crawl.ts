@@ -11,6 +11,7 @@ import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { closeBrowserContext } from '../services/crawl/browser';
 import { getLoginStatus, logoutCrawlSession, openLoginPage, verifyLogin } from '../services/crawl/session';
+import { pollQrLogin, startQrLogin } from '../services/crawl/qr-login';
 import {
   createCrawlTask,
   getCrawlTask,
@@ -79,6 +80,16 @@ crawlRouter.post('/crawl/session/open', async (_req, res) => {
 /** POST /api/crawl/session/verify —— 确认登录（读实时 cookie）。 */
 crawlRouter.post('/crawl/session/verify', async (_req, res) => {
   res.json({ ok: true, data: await verifyLogin() });
+});
+
+/** POST /api/crawl/qr/start —— 页面内扫码登录：生成二维码。 */
+crawlRouter.post('/crawl/qr/start', async (_req, res) => {
+  res.json({ ok: true, data: await startQrLogin() });
+});
+
+/** GET /api/crawl/qr/poll —— 轮询扫码状态。 */
+crawlRouter.get('/crawl/qr/poll', async (_req, res) => {
+  res.json({ ok: true, data: await pollQrLogin() });
 });
 
 /** POST /api/crawl/session/logout —— 关浏览器并清空本地 profile。 */

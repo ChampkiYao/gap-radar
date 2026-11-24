@@ -55,9 +55,27 @@ export function openCrawlLogin(): Promise<CrawlLoginStatus> {
   return post<CrawlLoginStatus>('/crawl/session/open', {});
 }
 
-/** 确认登录（读实时 cookie）。 */
+/** 验证登录（读实时 cookie）。 */
 export function verifyCrawlLogin(): Promise<CrawlLoginStatus> {
   return post<CrawlLoginStatus>('/crawl/session/verify', {});
+}
+
+/** 页面内扫码登录：开始。 */
+export interface QrLoginStart {
+  qrId: string;
+  imageDataUrl: string;
+  expiresIn: number;
+}
+
+export type QrLoginStatus = 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'failed';
+
+export function startQrLogin(): Promise<QrLoginStart> {
+  return post<QrLoginStart>('/crawl/qr/start', {});
+}
+
+/** 页面内扫码登录：轮询。 */
+export function pollQrLogin(): Promise<{ status: QrLoginStatus; message?: string }> {
+  return get<{ status: QrLoginStatus; message?: string }>('/crawl/qr/poll');
 }
 
 /** 退出登录：关窗口并清空本地 profile。 */
