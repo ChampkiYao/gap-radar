@@ -312,6 +312,9 @@ function filterSummary(filters: CrawlFilters): string {
         <div class="task-head">
           <span>BOSS 登录</span>
           <div class="session-tags">
+            <el-tag v-if="session" type="info" effect="plain">
+              {{ session.browser === 'edge' ? 'Edge' : 'Chrome' }}
+            </el-tag>
             <el-tag :type="session?.loggedIn ? 'success' : 'info'" effect="plain">
               {{ session?.loggedIn ? '已登录' : '未登录' }}
             </el-tag>
@@ -322,8 +325,8 @@ function filterSummary(filters: CrawlFilters): string {
 
       <div class="session-row">
         <span class="muted small">
-          采集器使用独立 Chrome（裸 CDP，不挂 Playwright），登录一次即可；登录态存在 data/pw-profile。
-          扫码后点「我已完成登录」。
+          采集器使用独立浏览器窗口（{{ session?.browser === 'edge' ? 'Edge' : 'Chrome' }}，裸 CDP），
+          登录一次即可；登录态存在 data/pw-profile。扫码后点「我已完成登录」。
         </span>
         <div class="session-actions">
           <el-button type="primary" :loading="openingLogin" @click="openLogin">打开登录窗口</el-button>

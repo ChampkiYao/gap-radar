@@ -229,6 +229,8 @@ export interface CrawlLoginStatus {
   /** 窗口开着时的当前地址。 */
   finalUrl: string | null;
   profileDir: string;
+  /** 实际使用的浏览器。 */
+  browser: 'chrome' | 'edge';
 }
 
 /** API 成功响应壳。 */

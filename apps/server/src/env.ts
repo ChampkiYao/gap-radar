@@ -38,6 +38,8 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /** 采集用的浏览器：Edge 与 Chrome 走同一套 CDP。 */
+  CRAWL_BROWSER: z.enum(['chrome', 'edge']).default('edge'),
   CRAWL_PROFILE_DIR: z.string().default('./data/pw-profile'),
   CRAWL_PAGE_DELAY_MIN_MS: z.coerce.number().int().min(500).default(2000),
   CRAWL_PAGE_DELAY_MAX_MS: z.coerce.number().int().min(500).default(4000),

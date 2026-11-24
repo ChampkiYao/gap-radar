@@ -13,6 +13,7 @@ import { upstreamError } from '../../lib/errors';
 import type { CdpClient } from './cdp-client';
 import { CITY_CODES, parseSearchPayload } from './boss';
 import type { BossJobSummary } from './boss';
+import { resolveBrowser } from './cdp-client';
 import { obtainStoken, parseChallenge, refreshStokenFromPage } from './stoken';
 
 /** 一次采集会话需要的凭据。 */
@@ -48,9 +49,22 @@ export async function loadBossSession(client: CdpClient): Promise<BossSession> {
     throw upstreamError('没有拿到 BOSS cookie：请先到「采集」页登录');
   }
 
+  // Chrome 走固定 UA（和 Node 兜底脚本指纹一致）；Edge 的页面 token 绑定 Edge UA
+  let userAgent = BOSS_UA;
+  if (resolveBrowser().name === 'edge') {
+    try {
+      const version = z
+        .object({ userAgent: z.string().optional() })
+        .safeParse(await client.send<unknown>('Browser.getVersion', {}));
+      if (version.success && version.data.userAgent) userAgent = version.data.userAgent;
+    } catch {
+      // 拿不到就退回固定 UA
+    }
+  }
+
   return {
     cookieHeader: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join('; '),
-    userAgent: BOSS_UA,
+    userAgent,
     refreshStoken: () => refreshStokenFromPage(client),
   };
 }

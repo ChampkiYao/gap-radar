@@ -16,24 +16,71 @@ import { upstreamError } from '../../lib/errors';
 /** 调试端口（可用环境变量覆盖）。 */
 export const CDP_PORT = Number(process.env['CRAWL_CDP_PORT'] ?? 9444);
 
-const CHROME_CANDIDATES = [
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-  join(process.env['LOCALAPPDATA'] ?? '', 'Google/Chrome/Application/chrome.exe'),
-];
+/** 支持的浏览器。 */
+export type BrowserName = 'chrome' | 'edge';
 
-/** CDP 响应。 */
-interface CdpResponse {
-  id?: number;
-  result?: Record<string, unknown>;
-  error?: { message?: string; code?: number };
+interface BrowserSpec {
+  paths: string[];
 }
 
-/** 找 Chrome 可执行文件。 */
+const BROWSERS: Record<BrowserName, BrowserSpec> = {
+  chrome: {
+    paths: [
+      'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+      join(process.env['LOCALAPPDATA'] ?? '', 'Google/Chrome/Application/chrome.exe'),
+    ],
+  },
+  edge: {
+    paths: [
+      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+      join(process.env['LOCALAPPDATA'] ?? '', 'Microsoft/Edge/Application/msedge.exe'),
+    ],
+  },
+};
+
+/** 当前实际使用的浏览器。 */
+export interface ActiveBrowser {
+  name: BrowserName;
+  path: string;
+  /** 每个浏览器独立 profile，避免 cookie 库互踩。 */
+  profileDir: string;
+}
+
+let cachedBrowser: ActiveBrowser | null = null;
+
+/** 解析要用的浏览器：优先 .env 配置，没装就换成另一个。 */
+export function resolveBrowser(): ActiveBrowser {
+  if (cachedBrowser) return cachedBrowser;
+
+  const preferred = env.CRAWL_BROWSER;
+  const order: BrowserName[] = [preferred, preferred === 'edge' ? 'chrome' : 'edge'];
+
+  for (const name of order) {
+    const hit = BROWSERS[name].paths.find((candidate) => candidate.length > 0 && existsSync(candidate));
+    if (hit) {
+      cachedBrowser = {
+        name,
+        path: hit,
+        profileDir:
+          name === 'edge' ? `${env.CRAWL_PROFILE_DIR}-edge` : env.CRAWL_PROFILE_DIR,
+      };
+      return cachedBrowser;
+    }
+  }
+
+  throw upstreamError('没找到 Edge 或 Chrome，请先安装其中一个');
+}
+
+/** 当前浏览器的 profile 目录。 */
+export function browserProfileDir(): string {
+  return resolveBrowser().profileDir;
+}
+
+/** 向后兼容：拿浏览器可执行文件。 */
 export function chromePath(): string {
-  const hit = CHROME_CANDIDATES.find((candidate) => candidate.length > 0 && existsSync(candidate));
-  if (!hit) throw upstreamError('没找到本机 Chrome，请先安装 Chrome');
-  return hit;
+  return resolveBrowser().path;
 }
 
 /** 探调试口；返回 browser 级 ws 地址，没有则 null。 */
@@ -50,14 +97,16 @@ export async function probeDebug(port = CDP_PORT): Promise<string | null> {
   }
 }
 
-/** 拉一台带调试口的 Chrome（独立 profile，不动你日常浏览器）。 */
+/** 拉一台带调试口的浏览器（独立 profile，不动你日常浏览器）。 */
 export function launchChrome(port = CDP_PORT): void {
+  const browser = resolveBrowser();
+
   const child = spawn(
-    chromePath(),
+    browser.path,
     [
       `--remote-debugging-port=${port}`,
       '--remote-allow-origins=*',
-      `--user-data-dir=${env.CRAWL_PROFILE_DIR}`,
+      `--user-data-dir=${browser.profileDir}`,
       '--no-first-run',
       '--no-default-browser-check',
       '--window-size=1280,900',
@@ -69,12 +118,15 @@ export function launchChrome(port = CDP_PORT): void {
   child.unref();
 }
 
-/** 只杀「命令行里带本 profile」的 Chrome，绝不碰你日常开着的窗口。 */
+/** 只杀「命令行里带本 profile」的浏览器，绝不碰你日常开着的窗口。 */
 export function killProfileChrome(): void {
-  const profile = env.CRAWL_PROFILE_DIR.replace(/\\/g, '\\\\');
+  const browser = resolveBrowser();
+  const exe = browser.name === 'edge' ? 'msedge.exe' : 'chrome.exe';
+  const profile = browser.profileDir.replace(/\\/g, '\\\\');
+
   const script = [
     "$ErrorActionPreference='SilentlyContinue'",
-    `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
+    `Get-CimInstance Win32_Process -Filter "Name='${exe}'" | Where-Object { $_.CommandLine -like '*${profile}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
   ].join('; ');
 
   try {
@@ -82,6 +134,13 @@ export function killProfileChrome(): void {
   } catch {
     // 杀不到就交给后续流程报错
   }
+}
+
+/** CDP 响应。 */
+interface CdpResponse {
+  id?: number;
+  result?: Record<string, unknown>;
+  error?: { message?: string; code?: number };
 }
 
 /** 一条 CDP 连接。 */
@@ -102,7 +161,7 @@ export class CdpClient {
   /** 连上调试口。 */
   static async connect(port = CDP_PORT): Promise<CdpClient> {
     const url = await probeDebug(port);
-    if (!url) throw upstreamError('Chrome 调试口没就绪');
+    if (!url) throw upstreamError('浏览器调试口没就绪');
 
     const ws = new WebSocket(url);
     await new Promise<void>((resolve, reject) => {

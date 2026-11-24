@@ -9,15 +9,16 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { env } from '../../env';
 import { badRequest } from '../../lib/errors';
 import { hasAuthCookie } from './boss';
 import {
   CDP_PORT,
+  browserProfileDir,
   getBrowserClient,
   killProfileChrome,
   probeDebug,
   resetClient,
+  resolveBrowser,
 } from './cdp-client';
 
 /** 登录状态。 */
@@ -26,6 +27,8 @@ export interface LoginStatus {
   loggedIn: boolean;
   finalUrl: string | null;
   profileDir: string;
+  /** 实际使用的浏览器（chrome / edge）。 */
+  browser: 'chrome' | 'edge';
 }
 
 interface CdpTarget {
@@ -38,7 +41,7 @@ const LOGIN_URL = 'https://www.zhipin.com/web/user/?ka=header-login';
 
 /** 从 profile 的 cookie 库读登录态（浏览器关闭时用）。 */
 function readAuthCookiesFromDb(): boolean {
-  const cookieFile = join(env.CRAWL_PROFILE_DIR, 'Default', 'Network', 'Cookies');
+  const cookieFile = join(browserProfileDir(), 'Default', 'Network', 'Cookies');
   if (!existsSync(cookieFile)) return false;
 
   const tempDir = mkdtempSync(join(tmpdir(), 'gap-radar-cookies-'));
@@ -94,7 +97,8 @@ export async function getLoginStatus(): Promise<LoginStatus> {
       browserOpen: false,
       loggedIn: readAuthCookiesFromDb(),
       finalUrl: null,
-      profileDir: env.CRAWL_PROFILE_DIR,
+      profileDir: browserProfileDir(),
+      browser: resolveBrowser().name,
     };
   }
 
@@ -142,7 +146,8 @@ export async function getLoginStatus(): Promise<LoginStatus> {
     browserOpen: true,
     loggedIn: liveLoggedIn || readAuthCookiesFromDb(),
     finalUrl: page?.url ?? null,
-    profileDir: env.CRAWL_PROFILE_DIR,
+    profileDir: browserProfileDir(),
+    browser: resolveBrowser().name,
   };
 }
 
@@ -180,8 +185,8 @@ export async function logoutCrawlSession(): Promise<{ cleared: boolean; profileD
   killProfileChrome();
   resetClient();
 
-  const dir = env.CRAWL_PROFILE_DIR;
-  if (!dir.replace(/\\/g, '/').endsWith('/pw-profile')) {
+  const dir = browserProfileDir();
+  if (!/pw-profile(-edge)?$/.test(dir.replace(/\\/g, '/'))) {
     throw badRequest(`拒绝清理非预期目录：${dir}`);
   }
 
