@@ -77,8 +77,10 @@ export function classifyJob(
   const heavySkills = totalMonths >= HEAVY_SKILL_COST;
   const seniorityMismatch = (job.experienceScore ?? 70) < SENIORITY_MISMATCH;
 
-  // 方向相关：相邻职能，或分数不算太离谱（说明有部分能力重合）
-  const directionRelated = titleHit || job.score >= 25;
+  // 方向相关：相邻职能、缺口大多能快速补，或分数已经接近可投线。
+  // 不能只看「分数 ≥25」——机械/电气这类岗位也会拿到 20+ 分，会被误判成可转岗。
+  const directionRelated =
+    titleHit || learnable >= TRANSFERABLE_LEARNABLE_COUNT || job.score >= options.minScore * 0.75;
 
   if (job.score >= options.minScore && salaryOk && !seniorityMismatch && !(titleHit && heavySkills)) {
     return {
@@ -165,6 +167,7 @@ function parseExperienceScore(raw: string): number | undefined {
   analysisId: string,
   rows: MatchRow[],
   options: TriageOptions,
+  isOutside?: (title: string) => boolean,
 ): Omit<TriageResult, 'excluded'> {
   const buckets: Record<TriageBucketName, TriageJob[]> = {
     recommended: [],
@@ -195,8 +198,8 @@ function parseExperienceScore(raw: string): number | undefined {
 
     counts[bucket] += 1;
 
-    // 每个桶最多展示 50 条，避免一次传几千条给前端
-    if (buckets[bucket].length < 50) {
+    // 展示上限放宽：328 条量级直接全给前端，支持搜索和逐条归档
+    if (buckets[bucket].length < 500) {
       buckets[bucket].push({
         jobId: row.job_id,
         title: row.title,
@@ -206,6 +209,7 @@ function parseExperienceScore(raw: string): number | undefined {
         score: row.score,
         reason,
         missingSkills: missingSkills.slice(0, 6),
+        ...(isOutside?.(row.title) ? { outsideDirection: true } : {}),
       });
     }
 
@@ -223,22 +227,23 @@ function parseExperienceScore(raw: string): number | undefined {
   };
 }
 
-/** 标题方向过滤：「前端 / 全栈」拆成多个 LIKE。 */
-function titleFilter(keyword: string): { sql: string; params: string[] } {
+/** 方向判断：标题是否命中求职方向里的任意关键词。 */
+function outsidePredicate(keyword: string): ((title: string) => boolean) | undefined {
   const words = keyword
     .split(/[/、,，]/)
     .map((item) => item.trim())
-    .filter((item) => item.length > 0);
+    .filter((item) => item.length > 0)
+    .map((item) => item.toLowerCase());
 
-  if (words.length === 0) return { sql: '', params: [] };
+  if (words.length === 0) return undefined;
 
-  return {
-    sql: ` and (${words.map(() => 'j.title like ?').join(' or ')})`,
-    params: words.map((word) => `%${word}%`),
+  return (title: string) => {
+    const lower = title.toLowerCase();
+    return !words.some((word) => lower.includes(word));
   };
 }
 
-/** 方向外的在库岗位：不参与分档，但要让用户知道它们存在。 */
+/** 方向外的在库岗位数量与样例（它们仍会参与分档，这里只做提示）。 */
 function excludedOf(db: Db, keyword: string): TriageResult['excluded'] {
   const words = keyword
     .split(/[/、,，]/)
@@ -307,19 +312,20 @@ export function buildTriage(
     | undefined;
   if (!analysis) return null;
 
-  const filter = titleFilter(keyword);
-
   const rows = db
     .prepare(
       `select m.job_id, m.score, m.sub_scores_json, m.missing_skills_json,
               j.title, j.company, j.salary_text, j.salary_max
        from matches m join jobs j on j.id = m.job_id
-       where m.analysis_id = ? and j.archived_at = ''${filter.sql}
+       where m.analysis_id = ? and j.archived_at = ''
        order by m.score desc`,
     )
-    .all(analysisId, ...filter.params) as unknown as MatchRow[];
+    .all(analysisId) as unknown as MatchRow[];
 
-  return { ...buildFromRows(analysisId, rows, options), excluded: excludedOf(db, keyword) };
+  return {
+    ...buildFromRows(analysisId, rows, options, outsidePredicate(keyword)),
+    excluded: excludedOf(db, keyword),
+  };
 }
 
 /**
@@ -328,18 +334,16 @@ export function buildTriage(
  * 用于「不想按批次看，只想看现在整个库该怎么处理」。
  */
 export function buildTriageAll(db: Db, options: TriageOptions, keyword = ''): TriageResult {
-  const filter = titleFilter(keyword);
-
   const rows = db
     .prepare(
       `select m.job_id, m.score, m.sub_scores_json, m.missing_skills_json,
               j.title, j.company, j.salary_text, j.salary_max
        from matches m join jobs j on j.id = m.job_id
-       where j.archived_at = ''${filter.sql}
+       where j.archived_at = ''
          and m.score = (select max(m2.score) from matches m2 where m2.job_id = m.job_id)
        order by m.score desc`,
     )
-    .all(...filter.params) as unknown as MatchRow[];
+    .all() as unknown as MatchRow[];
 
   // 同一岗位可能在不同批次拿到同分：按 job_id 去重，只留一条
   const seen = new Set<number>();
@@ -349,5 +353,8 @@ export function buildTriageAll(db: Db, options: TriageOptions, keyword = ''): Tr
     return true;
   });
 
-  return { ...buildFromRows('all', unique, options), excluded: excludedOf(db, keyword) };
+  return {
+    ...buildFromRows('all', unique, options, outsidePredicate(keyword)),
+    excluded: excludedOf(db, keyword),
+  };
 }

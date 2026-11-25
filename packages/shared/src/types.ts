@@ -513,6 +513,8 @@ export interface TriageJob {
   score: number;
   /** 为什么被分到这一档（人话，可直接展示）。 */
   reason: string;
+  /** 标题不在求职方向内（仍参与分档，只是标出来）。 */
+  outsideDirection?: boolean;
   missingSkills: string[];
 }
 

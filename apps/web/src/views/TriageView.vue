@@ -64,38 +64,46 @@ const tabs = [
 /** 当前标签页：必须显式给 v-model，否则 Element Plus 不会激活任何面板。 */
 const activeTab = ref<(typeof tabs)[number]['name']>('recommended');
 
-const archiveCount = computed(() => triage.value?.archiveCandidateIds.length ?? 0);
+/** 表内搜索：用来找回被排序淹没的单个岗位。 */
+const search = ref('');
 
-/** 方向外岗位（不参与分档，但允许一次性归档）。 */
-const excludedVisible = ref(false);
-const excludedArchiving = ref(false);
+function rowsOf(name: (typeof tabs)[number]['name']): TriageJob[] {
+  const rows = triage.value?.buckets[name] ?? [];
+  const keyword = search.value.trim().toLowerCase();
+  if (!keyword) return rows;
 
-async function archiveExcluded(): Promise<void> {
-  const excluded = triage.value?.excluded;
-  if (!excluded || excluded.count === 0) return;
+  return rows.filter(
+    (row) =>
+      row.title.toLowerCase().includes(keyword) ||
+      row.company.toLowerCase().includes(keyword),
+  );
+}
 
+/** 单条归档（任意档位都可以，二次确认）。 */
+async function archiveOne(row: TriageJob): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `归档方向外全部 ${excluded.count} 个岗位？它们不在「${keyword.value || '当前方向'}」内，可能包含你还没看过的探索机会。归档是软删除，可在岗位库回收站恢复。`,
-      '归档方向外岗位',
-      { type: 'warning', confirmButtonText: '确认归档', cancelButtonText: '取消' },
+      `归档「${row.title}」？归档是软删除，可在岗位库回收站恢复。`,
+      '归档岗位',
+      { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' },
     );
   } catch {
     return;
   }
 
-  excludedArchiving.value = true;
   try {
-    const result = await archiveJobs(excluded.ids);
-    ElMessage.success(`已归档 ${result.archived} 个`);
-    excludedVisible.value = false;
+    await archiveJobs([row.jobId]);
+    ElMessage.success('已归档');
     await loadTriage();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '归档失败');
-  } finally {
-    excludedArchiving.value = false;
   }
 }
+
+const archiveCount = computed(() => triage.value?.archiveCandidateIds.length ?? 0);
+
+/** 方向外岗位（已包含在分档里，这里只做查看）。 */
+const excludedVisible = ref(false);
 
 onMounted(async () => {
   try {
@@ -283,19 +291,19 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
           class="excluded-alert"
         >
           <template #title>
-            方向外还有 {{ triage.excluded.count }} 个岗位，本次整理没算它们（可能包含探索机会）
+            有 {{ triage.excluded.count }} 个岗位标题不在「{{ keyword || '当前方向' }}」内，
+            已一并纳入分档并标注「方向外」，可以正常归档
             <el-button text type="primary" size="small" @click="excludedVisible = true">查看</el-button>
-            <el-button
-              text
-              type="danger"
-              size="small"
-              :loading="excludedArchiving"
-              @click="archiveExcluded"
-            >
-              全部归档
-            </el-button>
           </template>
         </el-alert>
+
+        <el-input
+          v-model="search"
+          placeholder="在这个档位里搜岗位/公司，如「装配」"
+          clearable
+          style="width: 260px"
+          class="triage-search"
+        />
 
         <el-tabs v-model="activeTab" v-loading="loading" type="border-card">
         <el-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name">
@@ -317,7 +325,7 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
             class="tab-alert"
           />
 
-          <el-table :data="triage?.buckets[tab.name] ?? []" stripe @row-click="openDetail">
+          <el-table :data="rowsOf(tab.name)" stripe max-height="620" @row-click="openDetail">
             <el-table-column label="分数" width="72" align="center">
               <template #default="{ row }: { row: TriageJob }">
                 <el-tag :type="rowTagType(tab.name)" effect="light">{{ row.score.toFixed(0) }}</el-tag>
@@ -325,7 +333,12 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
             </el-table-column>
             <el-table-column label="岗位 / 公司" min-width="240">
               <template #default="{ row }: { row: TriageJob }">
-                <div class="job-title">{{ row.title }}</div>
+                <div class="job-title">
+                  {{ row.title }}
+                  <el-tag v-if="row.outsideDirection" size="small" type="info" effect="plain">
+                    方向外
+                  </el-tag>
+                </div>
                 <div class="muted small">{{ row.company }} · {{ row.salaryText }}</div>
               </template>
             </el-table-column>
@@ -348,9 +361,10 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
                 <span class="small">{{ row.reason }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="76" align="center">
+            <el-table-column label="操作" width="130" align="center">
               <template #default="{ row }: { row: TriageJob }">
                 <el-button link type="primary" @click.stop="openDetail(row)">详情</el-button>
+                <el-button link type="danger" @click.stop="archiveOne(row)">归档</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -458,9 +472,6 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
       <template #footer>
         <el-button @click="excludedVisible = false">关闭</el-button>
-        <el-button type="danger" :loading="excludedArchiving" @click="archiveExcluded">
-          全部归档（{{ triage?.excluded.count ?? 0 }}）
-        </el-button>
       </template>
     </el-dialog>
   </section>
@@ -579,6 +590,10 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
 .excluded-alert {
   margin-bottom: 12px;
+}
+
+.triage-search {
+  margin-bottom: 10px;
 }
 
 .excluded-dialog-alert {
