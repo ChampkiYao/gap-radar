@@ -20,6 +20,18 @@ export function fetchGlobalGap(): Promise<GapReport> {
   return get<GapReport>('/gap/global');
 }
 
+export interface RegenerateResult {
+  analysisId: string;
+  ok: boolean;
+  gaps?: number;
+  error?: string;
+}
+
+/** 批量重算多个批次的报告（归档岗位自动排除）。 */
+export function regenerateGaps(analysisIds: string[]): Promise<{ results: RegenerateResult[] }> {
+  return post<{ results: RegenerateResult[] }>('/gap/regenerate', { analysisIds });
+}
+
 /** 下载 Markdown 文本（前端自己触发下载，避免 window.open 被拦截）。 */
 export async function downloadGapMarkdown(reportId: number): Promise<string> {
   const response = await fetch(`/api/gap-reports/${reportId}.md`);

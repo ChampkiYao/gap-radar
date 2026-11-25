@@ -6,22 +6,18 @@
  */
 
 import { Router } from 'express';
+import { z } from 'zod';
 import { gapReportPayloadSchema } from '@gap/shared';
 import type { GapReport } from '@gap/shared';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { buildGapPayload } from '../services/gap/aggregate';
+import { generateGapForAnalysis } from '../services/gap/generate';
 import { resolveLearnCosts } from '../services/gap/learn-cost';
 import { buildGapMarkdown } from '../services/gap/markdown';
 import { canonicalizeSkill } from '../services/gap/skill-canonical';
 
 export const gapRouter: Router = Router();
-
-interface AnalysisRow {
-  id: string;
-  job_count: number;
-  cost_usd: number;
-}
 
 interface MatchRow {
   job_id: number;
@@ -139,77 +135,37 @@ gapRouter.get('/gap/global', async (_req, res) => {
 
 /** POST /api/analyses/:id/gap —— 生成并落库。 */
 gapRouter.post('/analyses/:id/gap', async (req, res) => {
-  const db = getDb();
-  const analysis = db
-    .prepare('select id, job_count, cost_usd from analysis where id = ?')
-    .get(req.params.id) as AnalysisRow | undefined;
-
-  if (!analysis) throw notFound(`批次 ${req.params.id} 不存在`);
-
-  const rows = db
-    .prepare(
-      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company
-       from matches m join jobs j on j.id = m.job_id
-       where m.analysis_id = ?`,
-    )
-    .all(analysis.id) as unknown as MatchRow[];
-
-  if (rows.length === 0) {
-    throw badRequest('这个批次还没有匹配结果，先跑一轮匹配再生成报告');
-  }
-
-  const matches = rows.map((row) => ({
-    jobId: row.job_id,
-    score: row.score,
-    missingSkills: parseMissing(row.missing_skills_json),
-  }));
-
-  const jobs = new Map(
-    rows.map((row) => [
-      row.job_id,
-      { id: row.job_id, title: row.title, company: row.company, salaryMax: row.salary_max },
-    ]),
-  );
-
-  // 先归一化再查学习成本：让「React Hooks」也能命中 React 的成本档位
-  const skills = [
-    ...new Set(
-      matches
-        .flatMap((match) => match.missingSkills)
-        .map((raw) => canonicalizeSkill(raw)?.display)
-        .filter((value): value is string => typeof value === 'string'),
-    ),
-  ];
-  const learnCosts = await resolveLearnCosts(db, skills);
-
-  const payload = buildGapPayload(matches, jobs, {
-    jobCount: analysis.job_count,
-    costUsd: analysis.cost_usd,
-    learnCosts,
-  });
-
-  const validated = gapReportPayloadSchema.safeParse(payload);
-  if (!validated.success) {
-    throw badRequest('报告数据校验失败（聚合结果不符合 schema）', validated.error.issues);
-  }
-
-  const createdAt = new Date().toISOString();
-  const info = db
-    .prepare(
-      `insert into gap_reports (analysis_id, created_at, payload_json, algo_version)
-       values (?, ?, ?, 'v1')`,
-    )
-    .run(analysis.id, createdAt, JSON.stringify(payload));
-
-  const report: GapReport = {
-    id: Number(info.lastInsertRowid),
-    analysisId: analysis.id,
-    createdAt,
-    algoVersion: 'v1',
-    ...payload,
-  };
-
+  const report = await generateGapForAnalysis(getDb(), String(req.params.id));
   res.status(201).json({ ok: true, data: report });
+});
+
+/** POST /api/gap/regenerate —— 批量重算多个批次（归档岗位自动排除）。 */
+gapRouter.post('/gap/regenerate', async (req, res) => {
+  const parsed = z.object({ analysisIds: z.array(z.string().min(1)).min(1).max(100) }).safeParse(req.body);
+  if (!parsed.success) throw badRequest('analysisIds 不合法', parsed.error.issues);
+
+  const db = getDb();
+  const results: Array<{
+    analysisId: string;
+    ok: boolean;
+    gaps?: number;
+    error?: string;
+  }> = [];
+
+  for (const analysisId of parsed.data.analysisIds) {
+    try {
+      const report = await generateGapForAnalysis(db, analysisId);
+      results.push({ analysisId, ok: true, gaps: report.gaps.length });
+    } catch (error) {
+      results.push({
+        analysisId,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  res.json({ ok: true, data: { results } });
 });
 
 /** GET /api/analyses/:id/gap —— 取最近一次生成的报告。 */

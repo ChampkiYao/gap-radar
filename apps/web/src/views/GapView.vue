@@ -9,7 +9,14 @@ import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import type { AnalysisDetail, GapReport, SkillGap, SalaryBucket } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
-import { downloadGapMarkdown, fetchGap, fetchGlobalGap, generateGap } from '@/api/gap';
+import {
+  downloadGapMarkdown,
+  fetchGap,
+  fetchGlobalGap,
+  generateGap,
+  regenerateGaps,
+} from '@/api/gap';
+import type { RegenerateResult } from '@/api/gap';
 import { fetchSalaryDistribution } from '@/api/stats';
 import EChart from '@/components/EChart.vue';
 import type { EChartsOption } from 'echarts';
@@ -131,6 +138,53 @@ async function generate(): Promise<void> {
   }
 }
 
+/** 批量重算。 */
+const batchVisible = ref(false);
+const batchSelected = ref<string[]>([]);
+const batchRunning = ref(false);
+const batchResults = ref<RegenerateResult[]>([]);
+
+const doneAnalyses = computed(() => analyses.value.filter((item) => item.status === 'done'));
+const allSelected = computed(
+  () => doneAnalyses.value.length > 0 && batchSelected.value.length === doneAnalyses.value.length,
+);
+
+function openBatch(): void {
+  batchSelected.value = doneAnalyses.value.map((item) => item.id);
+  batchResults.value = [];
+  batchVisible.value = true;
+}
+
+function toggleAll(): void {
+  batchSelected.value = allSelected.value ? [] : doneAnalyses.value.map((item) => item.id);
+}
+
+async function runBatch(): Promise<void> {
+  if (batchSelected.value.length === 0) {
+    ElMessage.warning('先勾选要重算的批次');
+    return;
+  }
+
+  batchRunning.value = true;
+  batchResults.value = [];
+
+  try {
+    const { results } = await regenerateGaps(batchSelected.value);
+    batchResults.value = results;
+
+    const ok = results.filter((item) => item.ok).length;
+    ElMessage.success(`重算完成：成功 ${ok} / ${results.length}`);
+
+    if (selectedId.value !== 'all' && batchSelected.value.includes(selectedId.value)) {
+      await loadReport(selectedId.value);
+    }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '批量重算失败');
+  } finally {
+    batchRunning.value = false;
+  }
+}
+
 async function exportMarkdown(): Promise<void> {
   if (!report.value) return;
 
@@ -195,6 +249,7 @@ function percent(rate: number): string {
           {{ selectedId === 'all' ? '刷新合并报告' : report ? '重新生成' : '生成报告' }}
         </el-button>
         <el-button v-if="report" @click="exportMarkdown">导出 Markdown</el-button>
+        <el-button @click="openBatch">批量重生成</el-button>
       </div>
     </header>
 
@@ -346,6 +401,50 @@ function percent(rate: number): string {
         </p>
       </el-empty>
     </el-card>
+
+    <el-dialog v-model="batchVisible" title="批量重新生成缺口报告" width="600px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="只统计未归档岗位；学习成本有缓存，重复生成不会重复花钱"
+        class="batch-alert"
+      />
+
+      <div class="batch-toolbar">
+        <el-checkbox :model-value="allSelected" @change="toggleAll">全选</el-checkbox>
+        <span class="muted small">共 {{ doneAnalyses.length }} 个已完成批次</span>
+      </div>
+
+      <el-checkbox-group v-model="batchSelected" class="batch-list">
+        <el-checkbox
+          v-for="item in doneAnalyses"
+          :key="item.id"
+          :value="item.id"
+          class="batch-item"
+        >
+          {{ new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }) }} ·
+          {{ item.jobCount }} 岗 · {{ item.id }}
+        </el-checkbox>
+      </el-checkbox-group>
+
+      <div v-if="batchResults.length > 0" class="batch-results">
+        <div v-for="item in batchResults" :key="item.analysisId" class="batch-result">
+          <el-tag :type="item.ok ? 'success' : 'danger'" size="small" effect="plain">
+            {{ item.ok ? '成功' : '失败' }}
+          </el-tag>
+          <span class="mono-num small">{{ item.analysisId }}</span>
+          <span class="muted small">{{ item.ok ? `${item.gaps} 个缺口` : item.error }}</span>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="batchVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="batchRunning" @click="runBatch">
+          重新生成选中的 {{ batchSelected.length }} 个
+        </el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -419,6 +518,41 @@ function percent(rate: number): string {
 
 .skill-name {
   font-weight: 500;
+}
+
+.batch-alert {
+  margin-bottom: 10px;
+}
+
+.batch-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.batch-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.batch-item {
+  margin-right: 0;
+}
+
+.batch-results {
+  margin-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 8px;
+}
+
+.batch-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
 }
 
 .rate-cell {
