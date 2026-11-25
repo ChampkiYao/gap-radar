@@ -49,6 +49,8 @@ export interface AggregateOptions {
   learnCosts: ReadonlyMap<string, LearnCost>;
   /** 全局合并时混了不同方向，薪资溢价没有可比基准，置空。 */
   ignoreSalaryLift?: boolean;
+  /** 同族技能迁移折扣（key 为 normalize 后的技能名）。 */
+  transfers?: ReadonlyMap<string, { from: string; cost: LearnCost }>;
 }
 
 /** 报告正文（不含 id / 时间 / 算法版本等存储字段）。 */
@@ -136,7 +138,10 @@ export function buildGapPayload(
         ? avgSalaryMax / overallAvgSalary
         : null;
 
-    const learnCost = options.learnCosts.get(normalizeSkillName(bucket.display)) ?? DEFAULT_COST;
+    const gapNorm = normalizeSkillName(bucket.display);
+    const originalLearnCost = options.learnCosts.get(gapNorm) ?? DEFAULT_COST;
+    const transfer = options.transfers?.get(gapNorm);
+    const learnCost = transfer?.cost ?? originalLearnCost;
     const priority = computePriority(rate, salaryLift, learnCost, bucket.count);
 
     gaps.push({
@@ -146,10 +151,19 @@ export function buildGapPayload(
       avgSalaryMax: avgSalaryMax === null ? null : round(avgSalaryMax, 1),
       salaryLift: salaryLift === null ? null : round(salaryLift, 3),
       learnCost,
+      ...(transfer ? { transferFrom: transfer.from, originalLearnCost } : {}),
       priority: round(priority, 1),
       tier: tierOf(priority),
       evidenceJobIds: bucket.jobIds.slice(0, 8),
-      reason: buildReason(rate, avgSalaryMax, overallAvgSalary, learnCost, bucket.count, bucket.known),
+      reason: buildReason(
+        rate,
+        avgSalaryMax,
+        overallAvgSalary,
+        learnCost,
+        bucket.count,
+        bucket.known,
+        transfer?.from,
+      ),
     });
   }
 
@@ -205,6 +219,7 @@ function buildReason(
   learnCost: LearnCost,
   count: number,
   known: boolean,
+  transferFrom?: string,
 ): string {
   const rateText = `出现率 ${formatPercent(rate)}（${count} 个岗位）`;
   const salaryText =
@@ -212,9 +227,10 @@ function buildReason(
       ? '薪资数据不足'
       : `覆盖岗位平均上限 ${avgSalaryMax.toFixed(1)}K（全体 ${overallAvg.toFixed(1)}K）`;
   const costText = `学习成本${learnCost === 1 ? '低（一周内）' : learnCost === 2 ? '中（一个月）' : '高（几个月）'}`;
+  const transferText = transferFrom ? `；已有同类技能 ${transferFrom}，成本已打折` : '';
   const confidenceText = count < FULL_CONFIDENCE_COUNT ? '；样本偏少，已按置信度降权' : '';
   const unknownText = known ? '' : '；非内置技能词表，按原文统计';
-  return `${rateText}；${salaryText}；${costText}${confidenceText}${unknownText}`;
+  return `${rateText}；${salaryText}；${costText}${transferText}${confidenceText}${unknownText}`;
 }
 
 /** Top3 的可执行建议（模板化，不额外烧 token）。 */

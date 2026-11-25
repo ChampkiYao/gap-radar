@@ -247,6 +247,8 @@ export const gapReportPayloadSchema = z.object({
       avgSalaryMax: z.number().nullable(),
       salaryLift: z.number().nullable(),
       learnCost: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+      transferFrom: z.string().optional(),
+      originalLearnCost: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
       priority: z.number().min(0).max(100),
       tier: z.enum(['P0', 'P1', 'P2']),
       evidenceJobIds: z.array(z.number().int()),

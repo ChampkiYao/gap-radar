@@ -16,6 +16,8 @@ import { generateGapForAnalysis, gapKeywordClause } from '../services/gap/genera
 import { resolveLearnCosts } from '../services/gap/learn-cost';
 import { buildGapMarkdown } from '../services/gap/markdown';
 import { canonicalizeSkill } from '../services/gap/skill-canonical';
+import { buildSkillTransfers } from '../services/gap/transfer';
+import { getActiveResume } from '../services/resume/store';
 
 export const gapRouter: Router = Router();
 
@@ -122,10 +124,18 @@ gapRouter.get('/gap/global', async (req, res) => {
   ];
   const learnCosts = await resolveLearnCosts(db, skills);
 
+  const resume = getActiveResume(db);
+  const transfers = buildSkillTransfers({
+    resumeSkillNames: resume?.skills ?? [],
+    gapSkills: skills,
+    learnCosts,
+  });
+
   const payload = buildGapPayload(matches, jobs, {
     jobCount: jobs.size,
     costUsd: 0,
     learnCosts,
+    transfers,
     ignoreSalaryLift: true,
   });
 

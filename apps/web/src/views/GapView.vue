@@ -333,9 +333,18 @@ function percent(rate: number): string {
 
             <el-table :data="report.gaps.slice(0, 20)" stripe>
               <el-table-column type="index" label="#" width="50" />
-              <el-table-column label="技能" min-width="140">
+              <el-table-column label="技能" min-width="180">
                 <template #default="{ row }: { row: SkillGap }">
                   <span class="skill-name">{{ row.skill }}</span>
+                  <el-tooltip
+                    v-if="row.transferFrom"
+                    :content="`你已有 ${row.transferFrom}，学习成本已按同族技能打折`"
+                    placement="top"
+                  >
+                    <el-tag size="small" type="success" effect="plain" class="transfer-tag">
+                      已有 {{ row.transferFrom }}
+                    </el-tag>
+                  </el-tooltip>
                 </template>
               </el-table-column>
               <el-table-column label="出现率" width="150">
@@ -548,6 +557,10 @@ function percent(rate: number): string {
 
 .skill-name {
   font-weight: 500;
+}
+
+.transfer-tag {
+  margin-left: 6px;
 }
 
 .batch-alert {

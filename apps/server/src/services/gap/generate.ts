@@ -12,6 +12,8 @@ import { badRequest, notFound } from '../../lib/errors';
 import { buildGapPayload } from './aggregate';
 import { resolveLearnCosts } from './learn-cost';
 import { canonicalizeSkill } from './skill-canonical';
+import { buildSkillTransfers } from './transfer';
+import { getResume } from '../resume/store';
 
 interface MatchRow {
   job_id: number;
@@ -52,8 +54,10 @@ export async function generateGapForAnalysis(
   keyword = '',
 ): Promise<GapReport> {
   const analysis = db
-    .prepare('select id, job_count, cost_usd from analysis where id = ?')
-    .get(analysisId) as { id: string; job_count: number; cost_usd: number } | undefined;
+    .prepare('select id, resume_id, job_count, cost_usd from analysis where id = ?')
+    .get(analysisId) as
+    | { id: string; resume_id: string; job_count: number; cost_usd: number }
+    | undefined;
 
   if (!analysis) throw notFound(`批次 ${analysisId} 不存在`);
 
@@ -99,10 +103,19 @@ export async function generateGapForAnalysis(
   ];
   const learnCosts = await resolveLearnCosts(db, skills);
 
+  // 同族迁移折扣：会 Vue 的人学 React 成本更低（只打折，不合并技能）
+  const resume = getResume(db, analysis.resume_id);
+  const transfers = buildSkillTransfers({
+    resumeSkillNames: resume?.skills ?? [],
+    gapSkills: skills,
+    learnCosts,
+  });
+
   const payload = buildGapPayload(matches, jobs, {
     jobCount: jobs.size,
     costUsd: analysis.cost_usd,
     learnCosts,
+    transfers,
   });
 
   const validated = gapReportPayloadSchema.safeParse(payload);

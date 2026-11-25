@@ -140,6 +140,10 @@ export interface SkillGap {
   /** 相对全体均薪上限的倍数；无薪资数据时为 null。 */
   salaryLift: number | null;
   learnCost: LearnCost;
+  /** 同族技能迁移：简历里已有的同类技能（如 Vue → React）。 */
+  transferFrom?: string;
+  /** 打折前的原始学习成本。 */
+  originalLearnCost?: LearnCost;
   /** 0-100 的优先级分。 */
   priority: number;
   tier: 'P0' | 'P1' | 'P2';
