@@ -15,6 +15,20 @@ import { buildRepairMessage, parseLlmMatch } from '../llm/parse';
 import { buildMatchMessages, computeScore } from '../llm/prompt';
 import type { LlmSettings } from '../settings/store';
 import { getGreetingPrompt } from '../settings/store';
+import { resolveOrSkills } from './or-skills';
+
+/** 「或」修正：JD 里 React 或 Vue 这类并列要求，会一个就不算缺口。 */
+function applyOrFix(match: LlmMatch, resume: Resume, jdText: string): LlmMatch {
+  const { missingSkills } = resolveOrSkills({
+    jdText,
+    missingSkills: match.missingSkills,
+    satisfiedSkills: [...match.matchedSkills, ...resume.skills],
+  });
+
+  return missingSkills.length === match.missingSkills.length
+    ? match
+    : { ...match, missingSkills };
+}
 
 /** 一次单岗匹配的结果。 */
 export interface MatchOutcome {
@@ -61,9 +75,10 @@ export async function matchJob(options: {
 
   const cached = readCache(db, key);
   if (cached) {
+    const fixed = applyOrFix(cached.match, resume, job.jdText);
     return {
-      match: cached.match,
-      score: computeScore(cached.match.scores),
+      match: fixed,
+      score: computeScore(fixed.scores),
       tokens: 0,
       costUsd: 0,
       cached: true,
@@ -94,6 +109,7 @@ export async function matchJob(options: {
   }
 
   const tokens = totalTokens(usage);
+  parsed = applyOrFix(parsed, resume, job.jdText);
   writeCache(db, key, settings.model, parsed, tokens);
 
   return {
