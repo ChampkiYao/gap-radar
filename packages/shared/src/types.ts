@@ -545,6 +545,8 @@ export interface TriageResult {
   counts: Record<TriageBucketName, number>;
   /** 建议归档的 id：低性价比 + 不匹配（不含可转岗）。 */
   archiveCandidateIds: number[];
+  /** 按档位拆开的归档候选（给两个独立按钮用）。 */
+  archiveCandidates: { lowValue: number[]; mismatch: number[] };
   /** 不在当前求职方向内、未纳入本次整理的岗位（可能是探索机会，归档要手动确认）。 */
   excluded: {
     count: number;

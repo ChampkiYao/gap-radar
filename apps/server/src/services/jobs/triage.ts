@@ -182,6 +182,10 @@ function parseExperienceScore(raw: string): number | undefined {
     mismatch: 0,
   };
   const archiveCandidateIds: number[] = [];
+  const archiveCandidates: { lowValue: number[]; mismatch: number[] } = {
+    lowValue: [],
+    mismatch: [],
+  };
 
   for (const row of rows) {
     const missingSkills = parseMissing(row.missing_skills_json);
@@ -215,6 +219,7 @@ function parseExperienceScore(raw: string): number | undefined {
 
     if (bucket === 'lowValue' || bucket === 'mismatch') {
       archiveCandidateIds.push(row.job_id);
+      archiveCandidates[bucket].push(row.job_id);
     }
   }
 
@@ -224,6 +229,7 @@ function parseExperienceScore(raw: string): number | undefined {
     buckets,
     counts,
     archiveCandidateIds,
+    archiveCandidates,
   };
 }
 

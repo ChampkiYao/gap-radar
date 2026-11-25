@@ -28,6 +28,7 @@ const keyword = ref('');
 const triage = ref<TriageResult | null>(null);
 const loading = ref(false);
 const archiving = ref(false);
+const reviewVisible = ref(false);
 
 const staleDays = ref(30);
 const stale = ref<StalePreview | null>(null);
@@ -100,7 +101,9 @@ async function archiveOne(row: TriageJob): Promise<void> {
   }
 }
 
-const archiveCount = computed(() => triage.value?.archiveCandidateIds.length ?? 0);
+const archiveCount = computed(
+  () => (triage.value?.archiveCandidates.lowValue.length ?? 0) + (triage.value?.archiveCandidates.mismatch.length ?? 0),
+);
 
 /** 方向外岗位（已包含在分档里，这里只做查看）。 */
 const excludedVisible = ref(false);
@@ -140,13 +143,14 @@ async function loadTriage(): Promise<void> {
   }
 }
 
-async function archiveSuggested(): Promise<void> {
-  if (!triage.value || archiveCount.value === 0) return;
+async function archiveMismatch(): Promise<void> {
+  const ids = triage.value?.archiveCandidates.mismatch ?? [];
+  if (ids.length === 0) return;
 
   try {
     await ElMessageBox.confirm(
-      `将归档 ${archiveCount.value} 个岗位（转岗成本高 + 不匹配），可转岗的 ${triage.value.counts.transferable} 个不会动。归档是软删除，数据仍保留。`,
-      '确认归档',
+      `归档 ${ids.length} 个「不匹配」岗位？归档是软删除，可在岗位库回收站恢复。`,
+      '归档不匹配',
       { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' },
     );
   } catch {
@@ -155,8 +159,36 @@ async function archiveSuggested(): Promise<void> {
 
   archiving.value = true;
   try {
-    const result = await archiveJobs(triage.value.archiveCandidateIds);
+    const result = await archiveJobs(ids);
     ElMessage.success(`已归档 ${result.archived} 个岗位`);
+    await loadTriage();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '归档失败');
+  } finally {
+    archiving.value = false;
+  }
+}
+
+/** 归档「转岗成本高」：先看清单再决定。 */
+async function archiveLowValue(): Promise<void> {
+  const ids = triage.value?.archiveCandidates.lowValue ?? [];
+  if (ids.length === 0) return;
+
+  try {
+    await ElMessageBox.confirm(
+      `确认归档这 ${ids.length} 个「转岗成本高」岗位？它们可能只是降薪/降级，不是完全不能尝试。归档后可在回收站恢复。`,
+      '确认放弃这些岗位',
+      { type: 'warning', confirmButtonText: '确认归档', cancelButtonText: '再想想' },
+    );
+  } catch {
+    return;
+  }
+
+  archiving.value = true;
+  try {
+    const result = await archiveJobs(ids);
+    ElMessage.success(`已归档 ${result.archived} 个岗位`);
+    reviewVisible.value = false;
     await loadTriage();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '归档失败');
@@ -369,11 +401,70 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
           建议归档 {{ archiveCount }} 个（转岗成本高 {{ triage.counts.lowValue }} + 不匹配
           {{ triage.counts.mismatch }}）；可转岗 {{ triage.counts.transferable }} 个保留。
         </span>
-        <el-button type="danger" :loading="archiving" :disabled="archiveCount === 0" @click="archiveSuggested">
-          归档转岗成本高 + 不匹配
+        <el-button
+          type="warning"
+          plain
+          :loading="archiving"
+          :disabled="triage.counts.lowValue === 0"
+          @click="reviewVisible = true"
+        >
+          先看转岗成本高（{{ triage.counts.lowValue }}）
+        </el-button>
+        <el-button
+          type="danger"
+          :loading="archiving"
+          :disabled="triage.counts.mismatch === 0"
+          @click="archiveMismatch"
+        >
+          归档不匹配（{{ triage.counts.mismatch }}）
         </el-button>
       </div>
     </el-card>
+
+    <el-dialog v-model="reviewVisible" title="转岗成本高：确认是不是真的不能尝试" width="880px">
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="这些岗位不是「完全不匹配」，而是降薪/降级/换方向代价大。逐个看理由，确认放弃再批量归档。"
+        class="review-alert"
+      />
+
+      <el-table :data="triage?.buckets.lowValue ?? []" size="small" max-height="440">
+        <el-table-column label="岗位 / 公司" min-width="220">
+          <template #default="{ row }: { row: TriageJob }">
+            <div class="job-title">{{ row.title }}</div>
+            <div class="muted small">{{ row.company }} · {{ row.salaryText || '薪资未标' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="分数" width="76" align="center">
+          <template #default="{ row }: { row: TriageJob }">{{ row.score.toFixed(0) }}</template>
+        </el-table-column>
+        <el-table-column label="判定理由" min-width="260">
+          <template #default="{ row }: { row: TriageJob }">
+            <span class="small">{{ row.reason }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="120" align="center">
+          <template #default="{ row }: { row: TriageJob }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button link type="danger" @click="archiveOne(row)">归档</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <template #footer>
+        <el-button @click="reviewVisible = false">再想想</el-button>
+        <el-button
+          type="danger"
+          :loading="archiving"
+          :disabled="(triage?.archiveCandidates.lowValue.length ?? 0) === 0"
+          @click="archiveLowValue"
+        >
+          确认全部归档（{{ triage?.archiveCandidates.lowValue.length ?? 0 }}）
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="detailVisible" width="720px" title="岗位详情">
       <div v-loading="detailLoading" class="detail-box">
@@ -585,6 +676,10 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 }
 
 .triage-search {
+  margin-bottom: 10px;
+}
+
+.review-alert {
   margin-bottom: 10px;
 }
 
