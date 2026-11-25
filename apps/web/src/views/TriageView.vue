@@ -22,8 +22,8 @@ import {
 
 const analyses = ref<AnalysisDetail[]>([]);
 const selectedAnalysisId = ref('');
-const minScore = ref(45);
-const minSalary = ref(12);
+const minScore = ref(55);
+const minSalary = ref(11);
 const keyword = ref('');
 const triage = ref<TriageResult | null>(null);
 const loading = ref(false);

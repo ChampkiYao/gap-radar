@@ -36,8 +36,8 @@ jobsRouter.get('/jobs/filters', (_req, res) => {
 
 const triageQuerySchema = z.object({
   analysisId: z.string().min(1),
-  minScore: z.coerce.number().int().min(0).max(100).default(45),
-  minSalary: z.coerce.number().int().min(0).max(200).default(12),
+  minScore: z.coerce.number().int().min(0).max(100).default(55),
+  minSalary: z.coerce.number().int().min(0).max(200).default(11),
   keyword: z.string().trim().max(50).optional(),
 });
 
