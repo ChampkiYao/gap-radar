@@ -12,7 +12,7 @@ import { badRequest, notFound } from '../lib/errors';
 import { parseResumeFile } from '../services/resume/parse';
 import { generateResumeAdvice, latestAdvice } from '../services/resume/advice';
 import { tailorResumeForJob } from '../services/resume/tailor';
-import { getLlmSettings } from '../services/settings/store';
+import { getLlmSettings, getProfileSettings } from '../services/settings/store';
 import {
   activateResume,
   createResume,
@@ -88,6 +88,7 @@ resumesRouter.post('/resumes/:id/tailor', async (req, res) => {
     settings: getLlmSettings(db),
     resumeId: req.params.id,
     jobId: parsed.data.jobId,
+    direction: getProfileSettings(db).targetDirections,
   });
 
   res.json({ ok: true, data: result });

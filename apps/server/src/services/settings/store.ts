@@ -147,7 +147,7 @@ export function getGreetingPrompt(db: Db): string {
   return '';
 }
 
-/** 保存招呼语提示词（空串表示恢复默认风格）。 */
+/** 保存招呼语提示词（空串恢复默认风格）。 */
 export function saveGreetingPrompt(db: Db, prompt: string): string {
   const value = prompt.trim().slice(0, 1000);
   db.prepare(
@@ -155,4 +155,38 @@ export function saveGreetingPrompt(db: Db, prompt: string): string {
      on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
   ).run(GREETING_SETTINGS_KEY, JSON.stringify({ prompt: value }), new Date().toISOString());
   return value;
+}
+
+/** 求职方向：缺口/整理/薪资/简历改写的默认过滤条件。 */
+const PROFILE_SETTINGS_KEY = 'profile';
+
+export function getProfileSettings(db: Db): { targetDirections: string } {
+  const row = db
+    .prepare('select value from app_settings where key = ?')
+    .get(PROFILE_SETTINGS_KEY) as { value: string } | undefined;
+
+  if (!row) return { targetDirections: '' };
+
+  try {
+    const parsed: unknown = JSON.parse(row.value);
+    if (typeof parsed === 'object' && parsed !== null) {
+      const value = (parsed as Record<string, unknown>)['targetDirections'];
+      return { targetDirections: typeof value === 'string' ? value.trim() : '' };
+    }
+  } catch {
+    // 坏数据按未配置处理
+  }
+
+  return { targetDirections: '' };
+}
+
+export function saveProfileSettings(db: Db, targetDirections: string): { targetDirections: string } {
+  const value = targetDirections.trim().slice(0, 100);
+
+  db.prepare(
+    `insert into app_settings (key, value, updated_at) values (?, ?, ?)
+     on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at`,
+  ).run(PROFILE_SETTINGS_KEY, JSON.stringify({ targetDirections: value }), new Date().toISOString());
+
+  return { targetDirections: value };
 }

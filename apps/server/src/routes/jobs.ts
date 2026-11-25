@@ -16,6 +16,7 @@ import { createManualJob, parseManualJd } from '../services/jobs/manual';
 import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
 import { buildTriage, buildTriageAll } from '../services/jobs/triage';
+import { getProfileSettings } from '../services/settings/store';
 
 export const jobsRouter: Router = Router();
 
@@ -37,6 +38,7 @@ const triageQuerySchema = z.object({
   analysisId: z.string().min(1),
   minScore: z.coerce.number().int().min(0).max(100).default(45),
   minSalary: z.coerce.number().int().min(0).max(200).default(12),
+  keyword: z.string().trim().max(50).optional(),
 });
 
 /** GET /api/jobs/triage —— 按匹配结果把岗位分成四档。 */
@@ -44,16 +46,20 @@ jobsRouter.get('/jobs/triage', (req, res) => {
   const parsed = triageQuerySchema.safeParse(req.query);
   if (!parsed.success) throw badRequest('参数不合法：需要 analysisId', parsed.error.issues);
 
+  const keyword = parsed.data.keyword ?? getProfileSettings(getDb()).targetDirections;
   const result =
     parsed.data.analysisId === 'all'
-      ? buildTriageAll(getDb(), {
-          minScore: parsed.data.minScore,
-          minSalary: parsed.data.minSalary,
-        })
-      : buildTriage(getDb(), parsed.data.analysisId, {
-          minScore: parsed.data.minScore,
-          minSalary: parsed.data.minSalary,
-        });
+      ? buildTriageAll(
+          getDb(),
+          { minScore: parsed.data.minScore, minSalary: parsed.data.minSalary },
+          keyword,
+        )
+      : buildTriage(
+          getDb(),
+          parsed.data.analysisId,
+          { minScore: parsed.data.minScore, minSalary: parsed.data.minSalary },
+          keyword,
+        );
 
   if (!result) throw notFound(`批次 ${parsed.data.analysisId} 不存在`);
   res.json({ ok: true, data: result });

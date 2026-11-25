@@ -4,7 +4,7 @@
  * 注意：响应里没有 key 原文，只有 apiKeySet；保存时传空字符串表示「不改」。
  */
 
-import type { DailyBrief, DailySettings, LlmModelInfo, LlmSettingsPublic } from '@gap/shared';
+import type { DailyBrief, DailySettings, LlmModelInfo, LlmSettingsPublic, ProfileSettings } from '@gap/shared';
 import { get, post, request } from './client';
 
 /** 连通性测试结果。 */
@@ -44,6 +44,18 @@ export function saveLlmSettings(patch: {
 /** 真发一次最小请求验证 key。 */
 export function testLlm(): Promise<LlmTestResult> {
   return post<LlmTestResult>('/settings/llm/test', {});
+}
+
+/** 求职方向。 */
+export function fetchProfileSettings(): Promise<ProfileSettings> {
+  return get<ProfileSettings>('/settings/profile');
+}
+
+export function saveProfileSettings(targetDirections: string): Promise<ProfileSettings> {
+  return request<ProfileSettings>('/settings/profile', {
+    method: 'PUT',
+    body: JSON.stringify({ targetDirections }),
+  });
 }
 
 /** 自定义招呼语提示词。 */

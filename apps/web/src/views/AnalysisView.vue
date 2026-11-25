@@ -28,6 +28,7 @@ import {
   generateGreeting,
 } from '@/api/analyses';
 import { fetchResumes, tailorResume } from '@/api/resumes';
+import { fetchProfileSettings } from '@/api/settings';
 import { fetchJobs } from '@/api/jobs';
 
 const resumes = ref<Resume[]>([]);
@@ -35,6 +36,9 @@ const history = ref<AnalysisDetail[]>([]);
 const selectedResumeId = ref('');
 const onlyUnmatched = ref(true);
 const unmatchedCount = ref(0);
+/** 求职方向：匹配时只跑该方向的岗位，避免给后端岗白花钱。 */
+const direction = ref('');
+const onlyDirection = ref(true);
 const concurrency = ref(3);
 const starting = ref(false);
 
@@ -182,6 +186,12 @@ onMounted(async () => {
   await loadResumes();
   await loadHistory();
   void loadUnmatched();
+
+  try {
+    direction.value = (await fetchProfileSettings()).targetDirections;
+  } catch {
+    direction.value = '';
+  }
 });
 
 onUnmounted(stopPolling);
@@ -237,10 +247,13 @@ async function start(): Promise<void> {
 
   starting.value = true;
   try {
+    const firstDirection = direction.value.split(/[/、,，]/)[0]?.trim() ?? '';
+
     const created = await createAnalysis({
       resumeId: selectedResumeId.value,
       onlyUnmatched: onlyUnmatched.value,
       concurrency: concurrency.value,
+      ...(onlyDirection.value && firstDirection ? { filter: { q: firstDirection } } : {}),
     });
 
     items.value = [];
@@ -414,6 +427,9 @@ function statusText(status: AnalysisDetail['status']): string {
 
         <el-checkbox v-model="onlyUnmatched">
           只匹配没匹配过的岗位（剩 {{ unmatchedCount }} 个）
+        </el-checkbox>
+        <el-checkbox v-if="direction" v-model="onlyDirection">
+          只匹配「{{ direction }}」方向
         </el-checkbox>
         <span class="muted small">
           分析是快照：新采集的岗位不会自动进旧批次，勾上这个再点「开始匹配」即可。

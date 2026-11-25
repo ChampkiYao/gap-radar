@@ -19,8 +19,10 @@ import {
 import {
   getGreetingPrompt,
   getLlmSettings,
+  getProfileSettings,
   saveGreetingPrompt,
   saveLlmSettings,
+  saveProfileSettings,
   toPublicLlmSettings,
 } from '../services/settings/store';
 
@@ -157,6 +159,19 @@ settingsRouter.get('/daily/brief', (_req, res) => {
 settingsRouter.post('/daily/run', async (_req, res) => {
   const message = await runDailyNow(getDb());
   res.json({ ok: true, data: { message } });
+});
+
+/** GET /api/settings/profile —— 求职方向。 */
+settingsRouter.get('/settings/profile', (_req, res) => {
+  res.json({ ok: true, data: getProfileSettings(getDb()) });
+});
+
+/** PUT /api/settings/profile */
+settingsRouter.put('/settings/profile', (req, res) => {
+  const parsed = z.object({ targetDirections: z.string().max(100) }).safeParse(req.body);
+  if (!parsed.success) throw badRequest('targetDirections 不合法', parsed.error.issues);
+
+  res.json({ ok: true, data: saveProfileSettings(getDb(), parsed.data.targetDirections) });
 });
 
 /** GET /api/settings/greeting —— 自定义招呼语提示词。 */settingsRouter.get('/settings/greeting', (_req, res) => {

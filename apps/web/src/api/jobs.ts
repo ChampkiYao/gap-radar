@@ -76,12 +76,14 @@ export function fetchTriage(params: {
   analysisId: string;
   minScore: number;
   minSalary: number;
+  keyword?: string;
 }): Promise<TriageResult> {
   const search = new URLSearchParams({
     analysisId: params.analysisId,
     minScore: String(params.minScore),
     minSalary: String(params.minSalary),
   });
+  if (params.keyword?.trim()) search.set('keyword', params.keyword.trim());
   return get<TriageResult>(`/jobs/triage?${search.toString()}`);
 }
 

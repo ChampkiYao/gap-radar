@@ -10,6 +10,8 @@ export interface CreateAnalysisPayload {
   resumeId: string;
   onlyUnmatched: boolean;
   concurrency: number;
+  /** 岗位过滤（如 q=前端，只匹配标题/公司匹配的岗位）。 */
+  filter?: { q?: string };
 }
 
 /** 创建（202，后台跑）。 */

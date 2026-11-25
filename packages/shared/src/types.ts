@@ -236,6 +236,12 @@ export interface ResumeTailorResult {
   tips: string[];
 }
 
+/** 求职方向（贯穿缺口/匹配/薪资/简历改写）。 */
+export interface ProfileSettings {
+  /** 如「前端 / 全栈 / Node」，斜杠或逗号分隔。 */
+  targetDirections: string;
+}
+
 /** 每日自动采集与简报配置。 */
 export interface DailySettings {
   enabled: boolean;

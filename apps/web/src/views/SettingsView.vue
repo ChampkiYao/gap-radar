@@ -6,16 +6,24 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { BlacklistRule, DailySettings, LlmModelInfo, LlmSettingsPublic } from '@gap/shared';
+import type {
+  BlacklistRule,
+  DailySettings,
+  LlmModelInfo,
+  LlmSettingsPublic,
+  ProfileSettings,
+} from '@gap/shared';
 import {
   fetchDailySettings,
   fetchGreetingPrompt,
   fetchLlmModels,
   fetchLlmSettings,
+  fetchProfileSettings,
   runDaily as triggerDaily,
   saveDailySettings,
   saveGreetingPrompt,
   saveLlmSettings,
+  saveProfileSettings,
   testLlm,
 } from '@/api/settings';
 import type { LlmTestResult } from '@/api/settings';
@@ -71,6 +79,30 @@ const loading = ref(false);
 const saving = ref(false);
 const testing = ref(false);
 const testResult = ref<LlmTestResult | null>(null);
+
+/** 求职方向：贯穿缺口/整理/薪资/简历改写。 */
+const profile = ref<ProfileSettings>({ targetDirections: '' });
+const profileSaving = ref(false);
+
+async function loadProfile(): Promise<void> {
+  try {
+    profile.value = await fetchProfileSettings();
+  } catch {
+    // 读取失败保持空
+  }
+}
+
+async function saveProfile(): Promise<void> {
+  profileSaving.value = true;
+  try {
+    profile.value = await saveProfileSettings(profile.value.targetDirections);
+    ElMessage.success('已保存，缺口/整理/薪资会默认按这个方向过滤');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    profileSaving.value = false;
+  }
+}
 
 /** 招呼语偏好。 */
 const greeting = ref('');
@@ -129,7 +161,7 @@ const newRule = ref<{ type: 'company' | 'keyword'; value: string }>({ type: 'com
 
 onMounted(async () => {
   await load();
-  await Promise.all([loadGreeting(), loadRules(), loadDaily()]);
+  await Promise.all([loadGreeting(), loadRules(), loadDaily(), loadProfile()]);
 });
 
 async function loadGreeting(): Promise<void> {
@@ -470,6 +502,32 @@ async function runTest(): Promise<void> {
             :closable="false"
             show-icon
           />
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="16" class="second-row">
+      <el-col :span="24">
+        <el-card shadow="never">
+          <template #header>
+            <div class="card-head">
+              <span>求职方向</span>
+              <span class="muted small">缺口报告、整理、薪资、简历改写都会默认按它过滤</span>
+            </div>
+          </template>
+
+          <el-form label-width="120px" label-position="left">
+            <el-form-item label="目标方向">
+              <el-input
+                v-model="profile.targetDirections"
+                placeholder="如：前端 / 全栈 / Node（斜杠或逗号分隔，留空=不限）"
+                style="max-width: 520px"
+              />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="profileSaving" @click="saveProfile">保存</el-button>
+            </el-form-item>
+          </el-form>
         </el-card>
       </el-col>
     </el-row>

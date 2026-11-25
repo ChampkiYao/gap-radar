@@ -77,8 +77,10 @@ export async function tailorResumeForJob(options: {
   settings: LlmSettings;
   resumeId: string;
   jobId: number;
+  /** 求职方向（如「前端 / 全栈」），让措辞靠拢目标方向。 */
+  direction?: string;
 }): Promise<ResumeTailorResult> {
-  const { db, settings, resumeId, jobId } = options;
+  const { db, settings, resumeId, jobId, direction = '' } = options;
 
   const resume = getResume(db, resumeId);
   if (!resume) throw notFound(`简历 ${resumeId} 不存在`);
@@ -99,11 +101,14 @@ export async function tailorResumeForJob(options: {
       role: 'user',
       content: [
         `目标岗位：${job.title} @ ${job.company}`,
+        direction ? `求职方向：${direction}` : '',
         `JD：\n${job.jd_text.slice(0, 3500) || '（无正文）'}`,
         `岗位关键词：${keywords.join('、') || '（未提取到）'}`,
         `候选人简历里缺少的关键词：${missing.join('、') || '（无缺口）'}`,
         `候选人简历：\n${resumeText(resume)}`,
-      ].join('\n\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     },
   ];
 

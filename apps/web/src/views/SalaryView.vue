@@ -6,6 +6,7 @@ import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import type { SalaryBenchmark } from '@gap/shared';
 import { fetchSalaryBenchmark } from '@/api/salary';
+import { fetchProfileSettings } from '@/api/settings';
 
 const keyword = ref('前端');
 const city = ref('深圳');
@@ -28,7 +29,16 @@ function bucketWidth(count: number): string {
   return `${Math.round((count / max) * 100)}%`;
 }
 
-onMounted(load);
+onMounted(async () => {
+  try {
+    const profile = await fetchProfileSettings();
+    if (profile.targetDirections) keyword.value = profile.targetDirections;
+  } catch {
+    // 没配置就用默认关键词
+  }
+
+  await load();
+});
 </script>
 
 <template>

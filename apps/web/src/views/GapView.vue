@@ -17,6 +17,7 @@ import {
   regenerateGaps,
 } from '@/api/gap';
 import type { RegenerateResult } from '@/api/gap';
+import { fetchProfileSettings } from '@/api/settings';
 import { fetchSalaryDistribution } from '@/api/stats';
 import EChart from '@/components/EChart.vue';
 import type { EChartsOption } from 'echarts';
@@ -74,6 +75,12 @@ const salaryChartOption = computed<EChartsOption>(() => ({
 }));
 
 onMounted(async () => {
+  try {
+    keyword.value = (await fetchProfileSettings()).targetDirections;
+  } catch {
+    // 没配置方向就按全部岗位
+  }
+
   await loadAnalyses();
   try {
     salaryBuckets.value = (await fetchSalaryDistribution()).buckets;

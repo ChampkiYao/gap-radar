@@ -11,6 +11,7 @@ import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type { AnalysisDetail, Job, StalePreview, TriageJob, TriageResult } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
+import { fetchProfileSettings } from '@/api/settings';
 import {
   archiveJobs,
   archiveStaleJobs,
@@ -23,6 +24,7 @@ const analyses = ref<AnalysisDetail[]>([]);
 const selectedAnalysisId = ref('');
 const minScore = ref(45);
 const minSalary = ref(12);
+const keyword = ref('');
 const triage = ref<TriageResult | null>(null);
 const loading = ref(false);
 const archiving = ref(false);
@@ -66,6 +68,12 @@ const archiveCount = computed(() => triage.value?.archiveCandidateIds.length ?? 
 
 onMounted(async () => {
   try {
+    keyword.value = (await fetchProfileSettings()).targetDirections;
+  } catch {
+    // 没配置方向就按全部岗位
+  }
+
+  try {
     analyses.value = (await fetchAnalyses()).filter((item) => item.status === 'done');
     // 默认选样本最大的批次：整理这件事，样本越大越有意义
     const preferred = [...analyses.value].sort((a, b) => b.jobCount - a.jobCount)[0];
@@ -87,6 +95,7 @@ async function loadTriage(): Promise<void> {
       analysisId: selectedAnalysisId.value,
       minScore: minScore.value,
       minSalary: minSalary.value,
+      keyword: keyword.value,
     });
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '整理失败');
@@ -216,6 +225,14 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
             :value="item.id"
           />
         </el-select>
+
+        <el-input
+          v-model="keyword"
+          placeholder="岗位方向：如 前端 / 全栈（留空=全部）"
+          clearable
+          style="width: 240px"
+          @keyup.enter="loadTriage"
+        />
 
         <span class="muted small">最低匹配分</span>
         <el-input-number v-model="minScore" :min="0" :max="100" :step="5" />
