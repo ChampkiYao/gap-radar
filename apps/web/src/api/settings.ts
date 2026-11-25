@@ -4,7 +4,14 @@
  * 注意：响应里没有 key 原文，只有 apiKeySet；保存时传空字符串表示「不改」。
  */
 
-import type { DailyBrief, DailySettings, LlmModelInfo, LlmSettingsPublic, ProfileSettings } from '@gap/shared';
+import type {
+  DailyBrief,
+  DailySettings,
+  LlmModelInfo,
+  LlmSettingsPublic,
+  NightlySettings,
+  ProfileSettings,
+} from '@gap/shared';
 import { get, post, request } from './client';
 
 /** 连通性测试结果。 */
@@ -83,6 +90,22 @@ export function fetchDailyBrief(): Promise<DailyBrief> {
 /** 立即跑一次（手动触发）。 */
 export function runDaily(): Promise<{ message: string }> {
   return post<{ message: string }>('/daily/run', {});
+}
+
+/** 夜间省钱任务。 */
+export function fetchNightlySettings(): Promise<NightlySettings> {
+  return get<NightlySettings>('/settings/nightly');
+}
+
+export function saveNightlySettings(patch: Partial<NightlySettings>): Promise<NightlySettings> {
+  return request<NightlySettings>('/settings/nightly', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });
+}
+
+export function runNightly(): Promise<{ message: string }> {
+  return post<{ message: string }>('/nightly/run', {});
 }
 
 export function saveGreetingPrompt(prompt: string): Promise<{ prompt: string }> {

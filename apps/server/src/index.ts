@@ -14,6 +14,7 @@ import { closeDb, getDb } from './db/client';
 import { markInterruptedAnalyses } from './services/analysis/runner';
 import { markInterruptedCrawlTasks } from './services/crawl/runner';
 import { startDailyScheduler } from './services/daily/scheduler';
+import { startNightlyScheduler } from './services/nightly/scheduler';
 import { env, hasLlmKey, REPO_ROOT } from './env';
 import { apiRouter } from './routes';
 
@@ -75,6 +76,8 @@ markInterruptedAnalyses(db);
 markInterruptedCrawlTasks(db);
 // 每日自动采集：默认关闭，只有设置页打开后才生效
 startDailyScheduler(db);
+// 夜间省钱任务：低谷时段批量匹配 / 补报告 / 生成面试宝典，默认关闭
+startNightlyScheduler(db);
 
 const server = app.listen(env.PORT, '127.0.0.1', () => {
   console.log(`[gap-radar] API   http://127.0.0.1:${env.PORT}/api/health`);

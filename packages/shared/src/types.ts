@@ -248,6 +248,23 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** 夜间省钱任务配置（低谷时段批量跑 LLM）。 */
+export interface NightlySettings {
+  enabled: boolean;
+  /** 本地时间 HH:mm，建议 03:00 左右（DeepSeek 低谷）。 */
+  time: string;
+  /** 自动匹配还没匹配过的岗位。 */
+  matchUnmatched: boolean;
+  /** 给还没有缺口报告的批次补报告。 */
+  gapReports: boolean;
+  /** 给已投递但还没面试宝典的岗位生成宝典。 */
+  interviewGuides: boolean;
+  /** 每晚最多生成几份面试宝典（控制成本）。 */
+  maxGuides: number;
+  lastRunAt: string;
+  lastResult: string;
+}
+
 /** 每日自动采集与简报配置。 */
 export interface DailySettings {
   enabled: boolean;

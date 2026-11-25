@@ -11,6 +11,7 @@ import type {
   DailySettings,
   LlmModelInfo,
   LlmSettingsPublic,
+  NightlySettings,
   ProfileSettings,
 } from '@gap/shared';
 import {
@@ -18,11 +19,14 @@ import {
   fetchGreetingPrompt,
   fetchLlmModels,
   fetchLlmSettings,
+  fetchNightlySettings,
   fetchProfileSettings,
   runDaily as triggerDaily,
+  runNightly as triggerNightly,
   saveDailySettings,
   saveGreetingPrompt,
   saveLlmSettings,
+  saveNightlySettings,
   saveProfileSettings,
   testLlm,
 } from '@/api/settings';
@@ -104,6 +108,53 @@ async function saveProfile(): Promise<void> {
   }
 }
 
+/** 夜间省钱任务（默认关闭）。 */
+const nightly = ref<NightlySettings>({
+  enabled: false,
+  time: '03:00',
+  matchUnmatched: true,
+  gapReports: true,
+  interviewGuides: true,
+  maxGuides: 5,
+  lastRunAt: '',
+  lastResult: '',
+});
+const nightlySaving = ref(false);
+const nightlyRunning = ref(false);
+
+async function loadNightly(): Promise<void> {
+  try {
+    nightly.value = await fetchNightlySettings();
+  } catch {
+    // 读取失败保持默认关闭
+  }
+}
+
+async function saveNightly(): Promise<void> {
+  nightlySaving.value = true;
+  try {
+    nightly.value = await saveNightlySettings(nightly.value);
+    ElMessage.success('已保存，今晚低谷时段生效');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    nightlySaving.value = false;
+  }
+}
+
+async function runNightlyNow(): Promise<void> {
+  nightlyRunning.value = true;
+  try {
+    const result = await triggerNightly();
+    ElMessage.success(result.message);
+    await loadNightly();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '运行失败');
+  } finally {
+    nightlyRunning.value = false;
+  }
+}
+
 /** 招呼语偏好。 */
 const greeting = ref('');
 const savingGreeting = ref(false);
@@ -161,7 +212,7 @@ const newRule = ref<{ type: 'company' | 'keyword'; value: string }>({ type: 'com
 
 onMounted(async () => {
   await load();
-  await Promise.all([loadGreeting(), loadRules(), loadDaily(), loadProfile()]);
+  await Promise.all([loadGreeting(), loadRules(), loadDaily(), loadProfile(), loadNightly()]);
 });
 
 async function loadGreeting(): Promise<void> {
@@ -501,6 +552,65 @@ async function runTest(): Promise<void> {
             :description="
               daily.lastRunAt
                 ? new Date(daily.lastRunAt).toLocaleString('zh-CN', { hour12: false })
+                : ''
+            "
+            type="info"
+            :closable="false"
+            show-icon
+          />
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="16" class="second-row">
+      <el-col :span="24">
+        <el-card shadow="never">
+          <template #header>
+            <div class="card-head">
+              <span>夜间省钱任务</span>
+              <span class="muted small">
+                默认关闭；低谷时段（北京时间约 00:30–08:30）批量跑贵的 LLM 操作
+              </span>
+            </div>
+          </template>
+
+          <el-form label-width="140px" label-position="left">
+            <el-form-item label="启用夜间任务">
+              <el-switch v-model="nightly.enabled" />
+              <span class="muted small">关闭时不会自动跑；「立即运行」可手动触发</span>
+            </el-form-item>
+            <el-form-item label="每天时间">
+              <el-time-picker
+                v-model="nightly.time"
+                format="HH:mm"
+                value-format="HH:mm"
+                placeholder="03:00"
+                style="width: 140px"
+              />
+            </el-form-item>
+            <el-form-item label="要跑的任务">
+              <div class="nightly-tasks">
+                <el-checkbox v-model="nightly.matchUnmatched">匹配未匹配岗位</el-checkbox>
+                <el-checkbox v-model="nightly.gapReports">补缺失的缺口报告</el-checkbox>
+                <el-checkbox v-model="nightly.interviewGuides">给已投递岗位生成面试宝典</el-checkbox>
+              </div>
+            </el-form-item>
+            <el-form-item label="每晚最多宝典">
+              <el-input-number v-model="nightly.maxGuides" :min="1" :max="20" />
+              <span class="muted small">控制成本，面宝典每份约 2~4K tokens</span>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="nightlySaving" @click="saveNightly">保存</el-button>
+              <el-button :loading="nightlyRunning" @click="runNightlyNow">立即运行一次</el-button>
+            </el-form-item>
+          </el-form>
+
+          <el-alert
+            v-if="nightly.lastResult"
+            :title="`最近一次：${nightly.lastResult}`"
+            :description="
+              nightly.lastRunAt
+                ? new Date(nightly.lastRunAt).toLocaleString('zh-CN', { hour12: false })
                 : ''
             "
             type="info"

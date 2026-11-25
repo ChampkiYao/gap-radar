@@ -17,6 +17,11 @@ import {
   saveDailySettings,
 } from '../services/daily/scheduler';
 import {
+  getNightlySettings,
+  runNightly,
+  saveNightlySettings,
+} from '../services/nightly/scheduler';
+import {
   getGreetingPrompt,
   getLlmSettings,
   getProfileSettings,
@@ -172,6 +177,37 @@ settingsRouter.put('/settings/profile', (req, res) => {
   if (!parsed.success) throw badRequest('targetDirections 不合法', parsed.error.issues);
 
   res.json({ ok: true, data: saveProfileSettings(getDb(), parsed.data.targetDirections) });
+});
+
+const nightlySchema = z.object({
+  enabled: z.boolean().optional(),
+  time: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, '时间格式应为 HH:mm')
+    .optional(),
+  matchUnmatched: z.boolean().optional(),
+  gapReports: z.boolean().optional(),
+  interviewGuides: z.boolean().optional(),
+  maxGuides: z.coerce.number().int().min(1).max(20).optional(),
+});
+
+/** GET /api/settings/nightly —— 夜间省钱任务配置。 */
+settingsRouter.get('/settings/nightly', (_req, res) => {
+  res.json({ ok: true, data: getNightlySettings(getDb()) });
+});
+
+/** PUT /api/settings/nightly */
+settingsRouter.put('/settings/nightly', (req, res) => {
+  const parsed = nightlySchema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('夜间任务配置不合法', parsed.error.issues);
+
+  res.json({ ok: true, data: saveNightlySettings(getDb(), parsed.data) });
+});
+
+/** POST /api/nightly/run —— 立即跑一轮（手动触发，不受开关限制）。 */
+settingsRouter.post('/nightly/run', async (_req, res) => {
+  const message = await runNightly(getDb());
+  res.json({ ok: true, data: { message } });
 });
 
 /** GET /api/settings/greeting —— 自定义招呼语提示词。 */settingsRouter.get('/settings/greeting', (_req, res) => {
