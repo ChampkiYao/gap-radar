@@ -524,6 +524,19 @@ export interface TriageResult {
   counts: Record<TriageBucketName, number>;
   /** 建议归档的 id：低性价比 + 不匹配（不含可转岗）。 */
   archiveCandidateIds: number[];
+  /** 不在当前求职方向内、未纳入本次整理的岗位（可能是探索机会，归档要手动确认）。 */
+  excluded: {
+    count: number;
+    /** 方向外岗位的全部 id（用于一键归档，最多 2000 条）。 */
+    ids: number[];
+    jobs: Array<{
+      jobId: number;
+      title: string;
+      company: string;
+      salaryText: string;
+      bestScore: number | null;
+    }>;
+  };
 }
 
 /** 过期岗位预览。 */

@@ -165,7 +165,7 @@ function parseExperienceScore(raw: string): number | undefined {
   analysisId: string,
   rows: MatchRow[],
   options: TriageOptions,
-): TriageResult {
+): Omit<TriageResult, 'excluded'> {
   const buckets: Record<TriageBucketName, TriageJob[]> = {
     recommended: [],
     transferable: [],
@@ -238,6 +238,64 @@ function titleFilter(keyword: string): { sql: string; params: string[] } {
   };
 }
 
+/** 方向外的在库岗位：不参与分档，但要让用户知道它们存在。 */
+function excludedOf(db: Db, keyword: string): TriageResult['excluded'] {
+  const words = keyword
+    .split(/[/、,，]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+
+  if (words.length === 0) return { count: 0, ids: [], jobs: [] };
+
+  const likes = words.map((word) => `%${word}%`);
+  const notClause = likes.map(() => 'j.title like ?').join(' or ');
+
+  const countRow = db
+    .prepare(
+      `select count(*) as total from jobs j
+       where j.archived_at = '' and not (${notClause})`,
+    )
+    .get(...likes) as { total: number };
+
+  const idRows = db
+    .prepare(
+      `select j.id from jobs j
+       where j.archived_at = '' and not (${notClause})
+       order by j.fetched_at desc
+       limit 2000`,
+    )
+    .all(...likes) as unknown as Array<{ id: number }>;
+
+  const rows = db
+    .prepare(
+      `select j.id, j.title, j.company, j.salary_text,
+              (select max(m.score) from matches m where m.job_id = j.id) as best_score
+       from jobs j
+       where j.archived_at = '' and not (${notClause})
+       order by best_score desc, j.fetched_at desc
+       limit 50`,
+    )
+    .all(...likes) as unknown as Array<{
+    id: number;
+    title: string;
+    company: string;
+    salary_text: string;
+    best_score: number | null;
+  }>;
+
+  return {
+    count: countRow.total,
+    ids: idRows.map((row) => row.id),
+    jobs: rows.map((row) => ({
+      jobId: row.id,
+      title: row.title,
+      company: row.company,
+      salaryText: row.salary_text,
+      bestScore: row.best_score,
+    })),
+  };
+}
+
 export function buildTriage(
   db: Db,
   analysisId: string,
@@ -261,7 +319,7 @@ export function buildTriage(
     )
     .all(analysisId, ...filter.params) as unknown as MatchRow[];
 
-  return buildFromRows(analysisId, rows, options);
+  return { ...buildFromRows(analysisId, rows, options), excluded: excludedOf(db, keyword) };
 }
 
 /**
@@ -291,5 +349,5 @@ export function buildTriageAll(db: Db, options: TriageOptions, keyword = ''): Tr
     return true;
   });
 
-  return buildFromRows('all', unique, options);
+  return { ...buildFromRows('all', unique, options), excluded: excludedOf(db, keyword) };
 }

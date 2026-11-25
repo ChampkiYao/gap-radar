@@ -66,6 +66,37 @@ const activeTab = ref<(typeof tabs)[number]['name']>('recommended');
 
 const archiveCount = computed(() => triage.value?.archiveCandidateIds.length ?? 0);
 
+/** 方向外岗位（不参与分档，但允许一次性归档）。 */
+const excludedVisible = ref(false);
+const excludedArchiving = ref(false);
+
+async function archiveExcluded(): Promise<void> {
+  const excluded = triage.value?.excluded;
+  if (!excluded || excluded.count === 0) return;
+
+  try {
+    await ElMessageBox.confirm(
+      `归档方向外全部 ${excluded.count} 个岗位？它们不在「${keyword.value || '当前方向'}」内，可能包含你还没看过的探索机会。归档是软删除，可在岗位库回收站恢复。`,
+      '归档方向外岗位',
+      { type: 'warning', confirmButtonText: '确认归档', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+
+  excludedArchiving.value = true;
+  try {
+    const result = await archiveJobs(excluded.ids);
+    ElMessage.success(`已归档 ${result.archived} 个`);
+    excludedVisible.value = false;
+    await loadTriage();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '归档失败');
+  } finally {
+    excludedArchiving.value = false;
+  }
+}
+
 onMounted(async () => {
   try {
     keyword.value = (await fetchProfileSettings()).targetDirections;
@@ -243,7 +274,30 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
       <el-empty v-if="analyses.length === 0" description="还没有已完成的匹配批次，先去「匹配工作台」跑一轮" :image-size="90" />
 
-      <el-tabs v-else v-model="activeTab" v-loading="loading" type="border-card">
+      <template v-else>
+        <el-alert
+          v-if="triage && triage.excluded.count > 0"
+          type="info"
+          :closable="false"
+          show-icon
+          class="excluded-alert"
+        >
+          <template #title>
+            方向外还有 {{ triage.excluded.count }} 个岗位，本次整理没算它们（可能包含探索机会）
+            <el-button text type="primary" size="small" @click="excludedVisible = true">查看</el-button>
+            <el-button
+              text
+              type="danger"
+              size="small"
+              :loading="excludedArchiving"
+              @click="archiveExcluded"
+            >
+              全部归档
+            </el-button>
+          </template>
+        </el-alert>
+
+        <el-tabs v-model="activeTab" v-loading="loading" type="border-card">
         <el-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name">
           <template #label>
             <span class="tab-label">
@@ -302,6 +356,7 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
           </el-table>
         </el-tab-pane>
       </el-tabs>
+      </template>
 
       <div v-if="triage" class="footer">
         <span class="muted small">
@@ -374,6 +429,39 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
           </div>
         </template>
       </div>
+    </el-dialog>
+
+    <el-dialog v-model="excludedVisible" title="方向外岗位" width="720px">
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="这些岗位不在当前求职方向内，没有参与分档；归档前请确认没有你想探索的机会"
+        class="excluded-dialog-alert"
+      />
+      <el-table :data="triage?.excluded.jobs ?? []" size="small" max-height="420">
+        <el-table-column label="岗位 / 公司" min-width="220">
+          <template #default="{ row }">
+            <div>{{ row.title }}</div>
+            <div class="muted small">{{ row.company }} · {{ row.salaryText || '薪资未标' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="最高分" width="90" align="center">
+          <template #default="{ row }">
+            {{ row.bestScore === null ? '—' : row.bestScore.toFixed(0) }}
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="(triage?.excluded.count ?? 0) > 50" class="muted small excluded-more">
+        仅展示前 50 条，共 {{ triage?.excluded.count }} 条；「全部归档」会归档全部。
+      </div>
+
+      <template #footer>
+        <el-button @click="excludedVisible = false">关闭</el-button>
+        <el-button type="danger" :loading="excludedArchiving" @click="archiveExcluded">
+          全部归档（{{ triage?.excluded.count ?? 0 }}）
+        </el-button>
+      </template>
     </el-dialog>
   </section>
 </template>
@@ -487,5 +575,17 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
 .small {
   font-size: 12px;
+}
+
+.excluded-alert {
+  margin-bottom: 12px;
+}
+
+.excluded-dialog-alert {
+  margin-bottom: 10px;
+}
+
+.excluded-more {
+  margin-top: 8px;
 }
 </style>
