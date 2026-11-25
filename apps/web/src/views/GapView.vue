@@ -93,17 +93,13 @@ async function loadAnalyses(): Promise<void> {
   try {
     analyses.value = await fetchAnalyses();
     const fromQuery = typeof route.query['analysisId'] === 'string' ? route.query['analysisId'] : '';
-    // 默认选样本最大的已完成批次：报告才有意义
-    const bySize = [...analyses.value]
-      .filter((item) => item.status === 'done')
-      .sort((a, b) => b.jobCount - a.jobCount);
-    const preferred =
-      analyses.value.find((item) => item.id === fromQuery) ?? bySize[0] ?? analyses.value[0];
+    // 默认看「全部批次（合并）」：单批次只是快照，容易漏掉后来归档/新增的岗位
+    const preferred = fromQuery
+      ? analyses.value.find((item) => item.id === fromQuery)
+      : undefined;
 
-    if (preferred) {
-      selectedId.value = preferred.id;
-      await loadReport(preferred.id);
-    }
+    selectedId.value = preferred?.id ?? 'all';
+    await loadReport(selectedId.value);
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '加载批次失败');
   }

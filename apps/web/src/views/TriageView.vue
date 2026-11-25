@@ -75,12 +75,9 @@ onMounted(async () => {
 
   try {
     analyses.value = (await fetchAnalyses()).filter((item) => item.status === 'done');
-    // 默认选样本最大的批次：整理这件事，样本越大越有意义
-    const preferred = [...analyses.value].sort((a, b) => b.jobCount - a.jobCount)[0];
-    if (preferred) {
-      selectedAnalysisId.value = preferred.id;
-      await loadTriage();
-    }
+    // 默认看「全部批次（合并）」：按当前在库状态整理，而不是某一个快照
+    selectedAnalysisId.value = 'all';
+    await loadTriage();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '加载批次失败');
   }
