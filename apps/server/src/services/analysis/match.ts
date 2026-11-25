@@ -46,9 +46,15 @@ function resumeFingerprint(resume: Resume): string {
     resume.name,
     resume.years,
     resume.degree,
+    resume.school,
+    resume.major,
     resume.city,
+    resume.expectedSalary,
     resume.skills,
+    resume.works,
     resume.projects,
+    resume.certificates,
+    resume.links,
     resume.summaryMd,
   ]);
 }
