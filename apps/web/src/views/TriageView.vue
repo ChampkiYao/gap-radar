@@ -262,14 +262,6 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
           />
         </el-select>
 
-        <el-input
-          v-model="keyword"
-          placeholder="岗位方向：如 前端 / 全栈（留空=全部）"
-          clearable
-          style="width: 240px"
-          @keyup.enter="loadTriage"
-        />
-
         <span class="muted small">最低匹配分</span>
         <el-input-number v-model="minScore" :min="0" :max="100" :step="5" />
         <span class="muted small">目标月薪（低于 80% 算降薪）</span>
