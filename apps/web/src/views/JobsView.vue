@@ -378,12 +378,14 @@ async function saveManual(): Promise<void> {
           />
         </el-select>
         <el-select
-          v-model="store.query.tag"
-          placeholder="业务标签"
-          class="w-140"
+          v-model="store.query.tags"
+          multiple
+          collapse-tags
+          collapse-tags-tooltip
+          placeholder="业务标签（可多选）"
+          class="w-200"
           @change="store.applyFilters()"
         >
-          <el-option label="全部标签" value="" />
           <el-option v-for="tag in JOB_BUSINESS_TAGS" :key="tag" :label="tag" :value="tag" />
         </el-select>
         <el-select
@@ -788,6 +790,10 @@ async function saveManual(): Promise<void> {
 
 .w-240 {
   width: 240px;
+}
+
+.w-200 {
+  width: 200px;
 }
 
 .w-140 {

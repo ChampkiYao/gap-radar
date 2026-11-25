@@ -90,8 +90,16 @@ export const jobQuerySchema = z.object({
     .transform((v) => v === 'true'),
   /** 来源筛选：不传表示全部。 */
   source: z.enum(['boss', 'manual']).optional(),
-  /** 业务标签筛选。 */
-  tag: z.enum(['广告投放', '游戏', '中后台', '电商', 'AI']).optional(),
+  /** 业务标签筛选：逗号分隔，多个标签按「任一」匹配。 */
+  tags: z
+    .string()
+    .optional()
+    .transform((value) =>
+      (value ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
+    ),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   sort: z.enum(['salary_desc', 'fetched_desc', 'score_desc']).default('fetched_desc'),

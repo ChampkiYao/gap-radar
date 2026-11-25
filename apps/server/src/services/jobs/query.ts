@@ -5,7 +5,7 @@
  * `onlyUnmatched` 依赖 `matches` 表的 `max(score)` 子查询。
  */
 
-import type { Job, JobFilters, JobListItem, JobQuery, PageResult } from '@gap/shared';
+import type { Job, JobBusinessTag, JobFilters, JobListItem, JobQuery, PageResult } from '@gap/shared';
 import { BUSINESS_TAG_KEYWORDS, jobQuerySchema } from '@gap/shared';
 import type { Db } from '../../db/client';
 import { blacklistSql } from '../blacklist/store';
@@ -45,15 +45,25 @@ function buildWhere(query: JobQuery): WhereParts {
     conditions.push('j.source = @source');
     params['source'] = query.source;
   }
-  if (query.tag) {
-    const keywords = BUSINESS_TAG_KEYWORDS[query.tag];
-    const clauses = keywords.map(
-      (_keyword, index) => `(j.title like @tag${index} or j.jd_text like @tag${index})`,
-    );
-    conditions.push(`(${clauses.join(' or ')})`);
-    keywords.forEach((keyword, index) => {
-      params[`tag${index}`] = `%${keyword}%`;
+  const selectedTags = query.tags ?? [];
+  if (selectedTags.length > 0) {
+    const groups: string[] = [];
+
+    selectedTags.forEach((tag, tagIndex) => {
+      const keywords = BUSINESS_TAG_KEYWORDS[tag as JobBusinessTag];
+      if (!keywords) return;
+
+      const clauses = keywords.map(
+        (_keyword, index) =>
+          `(j.title like @tag${tagIndex}_${index} or j.jd_text like @tag${tagIndex}_${index})`,
+      );
+      groups.push(`(${clauses.join(' or ')})`);
+      keywords.forEach((keyword, index) => {
+        params[`tag${tagIndex}_${index}`] = `%${keyword}%`;
+      });
     });
+
+    if (groups.length > 0) conditions.push(`(${groups.join(' or ')})`);
   }
   if (query.salaryMin !== undefined) {
     // 岗位上限 >= 期望下限，才算「够得着」

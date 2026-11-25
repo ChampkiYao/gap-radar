@@ -23,7 +23,8 @@ export interface JobListParams {
   city?: string;
   exp?: string;
   source?: 'boss' | 'manual';
-  tag?: '广告投放' | '游戏' | '中后台' | '电商' | 'AI';
+  /** 业务标签（多选，按「任一」匹配）。 */
+  tags?: Array<'广告投放' | '游戏' | '中后台' | '电商' | 'AI'>;
   salaryMin?: number;
   salaryMax?: number;
   onlyUnmatched?: boolean;
@@ -41,7 +42,7 @@ function buildQuery(params: JobListParams): string {
   if (params.city) search.set('city', params.city);
   if (params.exp) search.set('exp', params.exp);
   if (params.source) search.set('source', params.source);
-  if (params.tag) search.set('tag', params.tag);
+  if (params.tags && params.tags.length > 0) search.set('tags', params.tags.join(','));
   if (params.salaryMin !== undefined) search.set('salaryMin', String(params.salaryMin));
   if (params.salaryMax !== undefined) search.set('salaryMax', String(params.salaryMax));
   if (params.onlyUnmatched) search.set('onlyUnmatched', 'true');
