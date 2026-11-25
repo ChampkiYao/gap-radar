@@ -28,6 +28,7 @@ const dateSchema = z.string().trim().max(20).optional();
 const bodySchema = z.object({
   jobId: z.number().int().positive(),
   status: statusSchema.optional(),
+  tier: z.enum(['recon', 'trial', 'formal']).optional(),
   appliedAt: dateSchema,
   followUpAt: dateSchema,
   note: z.string().max(2000).optional(),

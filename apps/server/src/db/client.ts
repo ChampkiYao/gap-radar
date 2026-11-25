@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -71,6 +71,8 @@ function migrate(db: Db): void {
   ensureColumn(db, 'crawl_tasks', 'current_page', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'crawl_tasks', 'current_index', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'crawl_tasks', 'current_total', 'INTEGER NOT NULL DEFAULT 0');
+  // 投递分层：侦察 / 试水 / 正式
+  ensureColumn(db, 'applications', 'tier', "TEXT NOT NULL DEFAULT 'formal'");
 
   // 状态枚举加过值（waiting_login），SQLite 的 CHECK 约束改不了，只能重建表
   ensureCrawlStatusConstraint(db);

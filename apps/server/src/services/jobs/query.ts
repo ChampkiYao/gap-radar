@@ -6,7 +6,7 @@
  */
 
 import type { Job, JobFilters, JobListItem, JobQuery, PageResult } from '@gap/shared';
-import { jobQuerySchema } from '@gap/shared';
+import { BUSINESS_TAG_KEYWORDS, jobQuerySchema } from '@gap/shared';
 import type { Db } from '../../db/client';
 import { blacklistSql } from '../blacklist/store';
 import { mapJobRow } from './mapper';
@@ -44,6 +44,16 @@ function buildWhere(query: JobQuery): WhereParts {
   if (query.source) {
     conditions.push('j.source = @source');
     params['source'] = query.source;
+  }
+  if (query.tag) {
+    const keywords = BUSINESS_TAG_KEYWORDS[query.tag];
+    const clauses = keywords.map(
+      (_keyword, index) => `(j.title like @tag${index} or j.jd_text like @tag${index})`,
+    );
+    conditions.push(`(${clauses.join(' or ')})`);
+    keywords.forEach((keyword, index) => {
+      params[`tag${index}`] = `%${keyword}%`;
+    });
   }
   if (query.salaryMin !== undefined) {
     // 岗位上限 >= 期望下限，才算「够得着」

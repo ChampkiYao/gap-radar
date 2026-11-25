@@ -11,12 +11,15 @@ import {
   createInterviewNote,
   deleteInterviewNote,
   fetchInterviewNotes,
+  fetchPracticeList,
   updateInterviewNote,
 } from '@/api/interviews';
+import type { PracticeItem } from '@/api/interviews';
 
 const items = ref<InterviewNote[]>([]);
 const loading = ref(false);
 const saving = ref(false);
+const practice = ref<PracticeItem[]>([]);
 
 const dialogVisible = ref(false);
 const editingId = ref<number | null>(null);
@@ -64,11 +67,23 @@ function openEdit(row: InterviewNote): void {
 async function load(): Promise<void> {
   loading.value = true;
   try {
-    items.value = await fetchInterviewNotes();
+    const [notes, practiceItems] = await Promise.all([fetchInterviewNotes(), fetchPracticeList()]);
+    items.value = notes;
+    practice.value = practiceItems;
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '加载失败');
   } finally {
     loading.value = false;
+  }
+}
+
+async function copyPractice(): Promise<void> {
+  const text = practice.value.map((item) => `${item.question}（${item.count} 次）`).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制八股清单');
+  } catch {
+    ElMessage.error('复制失败，请手动选中');
   }
 }
 
@@ -143,6 +158,22 @@ onMounted(load);
       <span class="muted small">每场面试记一条：问了什么、哪里卡住、结果</span>
       <el-button type="primary" class="add-btn" @click="openCreate">记一场面试</el-button>
     </div>
+
+    <el-card v-if="practice.length > 0" shadow="never" class="practice-card">
+      <template #header>
+        <div class="practice-head">
+          <span>待补八股（来自未通过的面试）</span>
+          <el-button text type="primary" size="small" @click="copyPractice">复制清单</el-button>
+        </div>
+      </template>
+      <div v-for="item in practice" :key="item.question" class="practice-item">
+        <span class="practice-count">{{ item.count }} 次</span>
+        <span>{{ item.question }}</span>
+        <span v-if="item.companies.length > 0" class="muted small">
+          {{ item.companies.join('、') }}
+        </span>
+      </div>
+    </el-card>
 
     <el-card shadow="never">
       <el-table v-loading="loading" :data="items" stripe>
@@ -248,5 +279,29 @@ onMounted(load);
 
 .company {
   font-weight: 500;
+}
+
+.practice-card {
+  margin-bottom: 12px;
+}
+
+.practice-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.practice-item {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.practice-count {
+  min-width: 42px;
+  color: var(--el-color-danger);
+  font-weight: 600;
 }
 </style>

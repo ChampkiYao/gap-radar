@@ -7,7 +7,12 @@
  * - 跟进提醒只按日期判断，不依赖时区精确到分钟。
  */
 
-import type { Application, ApplicationStats, ApplicationStatus } from '@gap/shared';
+import type {
+  Application,
+  ApplicationStats,
+  ApplicationStatus,
+  ApplicationTier,
+} from '@gap/shared';
 import type { Db } from '../../db/client';
 import { notFound } from '../../lib/errors';
 
@@ -24,6 +29,7 @@ export const APPLICATION_STATUSES: readonly ApplicationStatus[] = [
 interface ApplicationRow {
   job_id: number;
   status: string;
+  tier: string;
   applied_at: string;
   follow_up_at: string;
   note: string;
@@ -38,7 +44,7 @@ interface ApplicationRow {
 }
 
 const SELECT = `
-  select a.job_id, a.status, a.applied_at, a.follow_up_at, a.note, a.updated_at,
+  select a.job_id, a.status, a.tier, a.applied_at, a.follow_up_at, a.note, a.updated_at,
          j.title, j.company, j.city, j.salary_text, j.source, j.archived_at,
          (select max(m.score) from matches m where m.job_id = a.job_id) as best_score
   from applications a join jobs j on j.id = a.job_id
@@ -48,10 +54,15 @@ function toStatus(value: string): ApplicationStatus {
   return APPLICATION_STATUSES.find((status) => status === value) ?? 'applied';
 }
 
+function toTier(value: string | undefined): ApplicationTier {
+  return value === 'recon' || value === 'trial' ? value : 'formal';
+}
+
 function mapRow(row: ApplicationRow): Application {
   return {
     jobId: row.job_id,
     status: toStatus(row.status),
+    tier: toTier(row.tier),
     appliedAt: row.applied_at,
     followUpAt: row.follow_up_at,
     note: row.note,
@@ -74,6 +85,7 @@ export function upsertApplication(
   jobId: number,
   patch: {
     status?: ApplicationStatus;
+    tier?: ApplicationTier;
     appliedAt?: string;
     followUpAt?: string;
     note?: string;
@@ -85,21 +97,23 @@ export function upsertApplication(
   if (!job) throw notFound(`岗位 ${jobId} 不存在`);
 
   const existing = db.prepare('select * from applications where job_id = ?').get(jobId) as
-    | { status: string; applied_at: string; follow_up_at: string; note: string }
+    | { status: string; tier: string; applied_at: string; follow_up_at: string; note: string }
     | undefined;
 
   const now = new Date().toISOString();
   const status = patch.status ?? (existing ? toStatus(existing.status) : 'applied');
+  const tier = patch.tier ?? (existing ? toTier(existing.tier) : 'formal');
   const appliedAt =
     patch.appliedAt ??
     existing?.applied_at ??
     (status === 'todo' ? '' : status === 'applied' || status === 'read' ? now : now);
 
   db.prepare(
-    `insert into applications (job_id, status, applied_at, follow_up_at, note, updated_at)
-     values (@jobId, @status, @appliedAt, @followUpAt, @note, @updatedAt)
+    `insert into applications (job_id, status, tier, applied_at, follow_up_at, note, updated_at)
+     values (@jobId, @status, @tier, @appliedAt, @followUpAt, @note, @updatedAt)
      on conflict (job_id) do update set
        status = excluded.status,
+       tier = excluded.tier,
        applied_at = excluded.applied_at,
        follow_up_at = excluded.follow_up_at,
        note = excluded.note,
@@ -107,6 +121,7 @@ export function upsertApplication(
   ).run({
     jobId,
     status,
+    tier,
     appliedAt,
     followUpAt: patch.followUpAt ?? existing?.follow_up_at ?? '',
     note: patch.note ?? existing?.note ?? '',

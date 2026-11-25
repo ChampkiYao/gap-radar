@@ -207,3 +207,29 @@ export function normalizeSalaryLift(lift: number | null): number {
 export function learnCostSaving(cost: LearnCost): number {
   return 1 - (cost - 1) / 2;
 }
+
+// ---- 岗位业务标签 ----
+export const JOB_BUSINESS_TAGS = ['广告投放', '游戏', '中后台', '电商', 'AI'] as const;
+
+export type JobBusinessTag = (typeof JOB_BUSINESS_TAGS)[number];
+
+export const BUSINESS_TAG_KEYWORDS: Record<JobBusinessTag, string[]> = {
+  广告投放: ['广告', '投放', '买量', '巨量', '磁力', '腾讯广告', '广点通', '信息流'],
+  游戏: ['游戏', '发行', '手游', '页游'],
+  中后台: ['中后台', '管理后台', '后台管理', 'B端', '中台', 'SaaS'],
+  电商: ['电商', '跨境', '店铺', '订单'],
+  AI: ['AI', '大模型', 'LLM', 'Agent', 'RAG'],
+};
+
+/** 从标题/JD/技能里推断业务标签（可多个）。 */
+export function computeBusinessTags(input: {
+  title: string;
+  jdText?: string;
+  skills?: string[];
+}): JobBusinessTag[] {
+  const haystack = [input.title, input.jdText ?? '', ...(input.skills ?? [])].join(' ').toLowerCase();
+
+  return JOB_BUSINESS_TAGS.filter((tag) =>
+    BUSINESS_TAG_KEYWORDS[tag].some((keyword) => haystack.includes(keyword.toLowerCase())),
+  );
+}

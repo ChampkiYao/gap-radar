@@ -138,3 +138,35 @@ export function updateInterviewNote(
 export function deleteInterviewNote(db: Db, id: number): boolean {
   return db.prepare('delete from interview_notes where id = ?').run(id).changes > 0;
 }
+
+/** 八股待补清单：从「未通过」的面试里汇总问题，按出现次数排序。 */
+export function buildPracticeList(db: Db): Array<{
+  question: string;
+  count: number;
+  companies: string[];
+}> {
+  const failed = listInterviewNotes(db).filter((note) => note.result === 'fail');
+  const map = new Map<string, { question: string; count: number; companies: Set<string> }>();
+
+  for (const note of failed) {
+    for (const raw of note.questions) {
+      const question = raw.trim();
+      if (question.length === 0) continue;
+
+      const key = question.toLowerCase();
+      const hit = map.get(key) ?? { question, count: 0, companies: new Set<string>() };
+      hit.count += 1;
+      if (note.company) hit.companies.add(note.company);
+      map.set(key, hit);
+    }
+  }
+
+  return [...map.values()]
+    .sort((a, b) => b.count - a.count || a.question.localeCompare(b.question))
+    .slice(0, 50)
+    .map((item) => ({
+      question: item.question,
+      count: item.count,
+      companies: [...item.companies],
+    }));
+}

@@ -6,6 +6,7 @@
  */
 
 import type { Job } from '@gap/shared';
+import { computeBusinessTags } from '@gap/shared';
 import { z } from 'zod';
 
 /** `jobs` 表的行（只列用得到的列）。 */
@@ -44,6 +45,8 @@ export function parseStringArray(raw: string): string[] {
 
 /** 把一行岗位转成 API 模型。 */
 export function mapJobRow(row: JobRow): Job {
+  const skills = parseStringArray(row.skills_json);
+
   return {
     id: row.id,
     source: row.source === 'manual' ? 'manual' : 'boss',
@@ -58,7 +61,8 @@ export function mapJobRow(row: JobRow): Job {
     salaryMonths: row.salary_months,
     experience: row.experience,
     degree: row.degree,
-    skills: parseStringArray(row.skills_json),
+    skills,
+    tags: computeBusinessTags({ title: row.title, jdText: row.jd_text, skills }),
     jdText: row.jd_text,
     url: row.url,
     fetchedAt: row.fetched_at,

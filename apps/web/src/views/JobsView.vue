@@ -7,6 +7,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type { InterviewGuide, JobListItem, ManualDraft, Resume } from '@gap/shared';
+import { JOB_BUSINESS_TAGS } from '@gap/shared';
 import {
   archiveJobs,
   createManualJob,
@@ -377,6 +378,15 @@ async function saveManual(): Promise<void> {
           />
         </el-select>
         <el-select
+          v-model="store.query.tag"
+          placeholder="业务标签"
+          class="w-140"
+          @change="store.applyFilters()"
+        >
+          <el-option label="全部标签" value="" />
+          <el-option v-for="tag in JOB_BUSINESS_TAGS" :key="tag" :label="tag" :value="tag" />
+        </el-select>
+        <el-select
           v-model="store.query.source"
           placeholder="来源"
           class="w-120"
@@ -457,6 +467,15 @@ async function saveManual(): Promise<void> {
             <div class="job-title">{{ row.title }}</div>
             <div class="job-company">
               {{ row.company }} · {{ row.city }}{{ row.area ? `·${row.area}` : '' }}
+              <el-tag
+                v-for="tag in row.tags"
+                :key="tag"
+                size="small"
+                type="success"
+                effect="plain"
+              >
+                {{ tag }}
+              </el-tag>
               <el-tag v-if="row.source === 'manual'" size="small" type="warning" effect="plain">
                 手动
               </el-tag>

@@ -18,6 +18,17 @@ export function fetchInterviewNotes(): Promise<InterviewNote[]> {
   return get<InterviewNote[]>('/interviews');
 }
 
+/** 未通过面试的问题汇总（八股待补）。 */
+export interface PracticeItem {
+  question: string;
+  count: number;
+  companies: string[];
+}
+
+export function fetchPracticeList(): Promise<PracticeItem[]> {
+  return get<PracticeItem[]>('/interviews/practice-list');
+}
+
 export function createInterviewNote(payload: InterviewNotePayload): Promise<InterviewNote> {
   return post<InterviewNote>('/interviews', payload);
 }

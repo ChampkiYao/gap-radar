@@ -1,10 +1,16 @@
 /** 投递跟踪接口。 */
 
-import type { Application, ApplicationStats, ApplicationStatus } from '@gap/shared';
+import type {
+  Application,
+  ApplicationStats,
+  ApplicationStatus,
+  ApplicationTier,
+} from '@gap/shared';
 import { get, post, request } from './client';
 
 export interface ApplicationPatch {
   status?: ApplicationStatus;
+  tier?: ApplicationTier;
   appliedAt?: string;
   followUpAt?: string;
   note?: string;

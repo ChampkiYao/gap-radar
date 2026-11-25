@@ -205,3 +205,10 @@ CREATE TABLE IF NOT EXISTS interview_notes (
   updated_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_interview_notes_time ON interview_notes (interviewed_at DESC, id DESC);
+
+-- 目标公司：一次性资源，准备好之前不投
+CREATE TABLE IF NOT EXISTS target_companies (
+  name       TEXT PRIMARY KEY,
+  note       TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);

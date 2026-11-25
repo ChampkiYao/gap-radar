@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import {
+  buildPracticeList,
   createInterviewNote,
   deleteInterviewNote,
   listInterviewNotes,
@@ -27,6 +28,11 @@ const noteSchema = z.object({
 /** GET /api/interviews */
 interviewsRouter.get('/interviews', (_req, res) => {
   res.json({ ok: true, data: listInterviewNotes(getDb()) });
+});
+
+/** GET /api/interviews/practice-list —— 未通过面试的问题汇总（八股清单）。 */
+interviewsRouter.get('/interviews/practice-list', (_req, res) => {
+  res.json({ ok: true, data: buildPracticeList(getDb()) });
 });
 
 /** POST /api/interviews */

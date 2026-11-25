@@ -33,6 +33,8 @@ export interface Job {
   jdText: string;
   url: string;
   /** ISO8601 时间戳。 */
+  /** 业务标签：广告投放/游戏/中后台/电商/AI。 */
+  tags: string[];
   fetchedAt: string;
 }
 
@@ -398,10 +400,21 @@ export type ApplicationStatus =
   | 'rejected'
   | 'withdrawn';
 
+/** 投递分层：侦察 / 试水 / 正式。 */
+export type ApplicationTier = 'recon' | 'trial' | 'formal';
+
+/** 目标公司（一次性资源，准备好再投）。 */
+export interface TargetCompany {
+  name: string;
+  note: string;
+  createdAt: string;
+}
+
 /** 一条投递记录（含岗位摘要）。 */
 export interface Application {
   jobId: number;
   status: ApplicationStatus;
+  tier: ApplicationTier;
   appliedAt: string;
   followUpAt: string;
   note: string;

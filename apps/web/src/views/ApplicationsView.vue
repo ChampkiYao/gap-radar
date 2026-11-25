@@ -9,13 +9,30 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { Application, ApplicationStats, ApplicationStatus } from '@gap/shared';
+import type {
+  Application,
+  ApplicationStats,
+  ApplicationStatus,
+  ApplicationTier,
+  TargetCompany,
+} from '@gap/shared';
 import {
   fetchApplicationStats,
   fetchApplications,
   removeApplication,
   updateApplication,
 } from '@/api/applications';
+import {
+  addTargetCompany,
+  fetchTargetCompanies,
+  removeTargetCompany,
+} from '@/api/targets';
+
+const TIER_META: Array<{ value: ApplicationTier; label: string }> = [
+  { value: 'recon', label: '侦察' },
+  { value: 'trial', label: '试水' },
+  { value: 'formal', label: '正式' },
+];
 
 const STATUS_META: Array<{ value: ApplicationStatus; label: string; type: string }> = [
   { value: 'todo', label: '待投', type: 'info' },
@@ -31,6 +48,17 @@ const items = ref<Application[]>([]);
 const stats = ref<ApplicationStats | null>(null);
 const loading = ref(false);
 const filter = ref<'' | ApplicationStatus>('');
+
+/** 目标公司。 */
+const targets = ref<TargetCompany[]>([]);
+const newTarget = ref('');
+const targetSaving = ref(false);
+
+const tierCounts = computed(() => {
+  const counts: Record<ApplicationTier, number> = { recon: 0, trial: 0, formal: 0 };
+  for (const item of items.value) counts[item.tier] += 1;
+  return counts;
+});
 
 const filterOptions = computed(() => [
   { value: '' as const, label: '全部' },
@@ -61,6 +89,55 @@ async function load(): Promise<void> {
     ElMessage.error(error instanceof Error ? error.message : '加载投递记录失败');
   } finally {
     loading.value = false;
+  }
+}
+
+async function loadTargets(): Promise<void> {
+  try {
+    targets.value = await fetchTargetCompanies();
+  } catch {
+    targets.value = [];
+  }
+}
+
+async function addTarget(): Promise<void> {
+  const name = newTarget.value.trim();
+  if (!name) return;
+
+  targetSaving.value = true;
+  try {
+    await addTargetCompany(name);
+    newTarget.value = '';
+    await loadTargets();
+    ElMessage.success('已加入目标公司');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '添加失败');
+  } finally {
+    targetSaving.value = false;
+  }
+}
+
+async function removeTarget(name: string): Promise<void> {
+  try {
+    await removeTargetCompany(name);
+    await loadTargets();
+    ElMessage.success('已移除');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '移除失败');
+  }
+}
+
+function isTarget(company: string): boolean {
+  return targets.value.some((item) => item.name === company);
+}
+
+async function changeTier(row: Application, tier: ApplicationTier): Promise<void> {
+  try {
+    const saved = await updateApplication(row.jobId, { tier });
+    Object.assign(row, saved);
+    await load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
   }
 }
 
@@ -122,7 +199,9 @@ async function remove(row: Application): Promise<void> {
   }
 }
 
-onMounted(load);
+onMounted(async () => {
+  await Promise.all([load(), loadTargets()]);
+});
 </script>
 
 <template>
@@ -173,6 +252,35 @@ onMounted(load);
       </el-col>
     </el-row>
 
+    <el-card shadow="never" class="target-card">
+      <div class="target-head">
+        <span>目标公司（一次性资源，正式阶段再投）</span>
+        <span class="muted small">已收藏 {{ targets.length }} 家</span>
+      </div>
+      <div class="target-row">
+        <el-input
+          v-model="newTarget"
+          placeholder="公司名，如 腾讯 / 网易"
+          style="width: 240px"
+          @keyup.enter="addTarget"
+        />
+        <el-button type="primary" :loading="targetSaving" @click="addTarget">添加</el-button>
+      </div>
+      <div class="target-tags">
+        <el-tag
+          v-for="item in targets"
+          :key="item.name"
+          closable
+          type="warning"
+          effect="plain"
+          @close="removeTarget(item.name)"
+        >
+          {{ item.name }}
+        </el-tag>
+        <span v-if="targets.length === 0" class="muted small">还没有目标公司</span>
+      </div>
+    </el-card>
+
     <el-alert
       v-if="(stats?.dueFollowUps.length ?? 0) > 0"
       type="warning"
@@ -194,6 +302,9 @@ onMounted(load);
           </el-radio-button>
         </el-radio-group>
         <span class="muted small">
+          侦察 {{ tierCounts.recon }} · 试水 {{ tierCounts.trial }} · 正式 {{ tierCounts.formal }}
+        </span>
+        <span class="muted small">
           去「岗位库」点某行的「投递」即可开始跟踪
         </span>
       </div>
@@ -204,6 +315,9 @@ onMounted(load);
             <div class="job-title">{{ row.job.title }}</div>
             <div class="muted small">
               {{ row.job.company }} · {{ row.job.city }} · {{ row.job.salaryText || '薪资未标' }}
+              <el-tag v-if="isTarget(row.job.company)" size="small" type="warning" effect="plain">
+                目标
+              </el-tag>
               <el-tag v-if="row.job.archived" size="small" type="info" effect="plain">已归档</el-tag>
             </div>
           </template>
@@ -215,6 +329,23 @@ onMounted(load);
               {{ row.job.bestScore.toFixed(0) }}
             </el-tag>
             <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="层级" width="110">
+          <template #default="{ row }: { row: Application }">
+            <el-select
+              :model-value="row.tier"
+              size="small"
+              @change="(value: ApplicationTier) => changeTier(row, value)"
+            >
+              <el-option
+                v-for="meta in TIER_META"
+                :key="meta.value"
+                :label="meta.label"
+                :value="meta.value"
+              />
+            </el-select>
           </template>
         </el-table-column>
 
@@ -318,6 +449,30 @@ onMounted(load);
 
 .due-alert {
   margin-bottom: 12px;
+}
+
+.target-card {
+  margin-bottom: 12px;
+}
+
+.target-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.target-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.target-tags {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .due-item {

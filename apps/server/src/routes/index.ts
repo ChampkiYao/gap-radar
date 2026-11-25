@@ -21,6 +21,7 @@ import { resumesRouter } from './resumes';
 import { salaryRouter } from './salary';
 import { settingsRouter } from './settings';
 import { statsRouter } from './stats';
+import { targetsRouter } from './targets';
 
 export const apiRouter: Router = Router();
 
@@ -34,6 +35,7 @@ apiRouter.use(companiesRouter);
 apiRouter.use(careerRouter);
 apiRouter.use(salaryRouter);
 apiRouter.use(interviewsRouter);
+apiRouter.use(targetsRouter);
 apiRouter.use(applicationsRouter);
 apiRouter.use(analysesRouter);
 apiRouter.use(gapRouter);
