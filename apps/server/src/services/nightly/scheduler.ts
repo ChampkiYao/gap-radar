@@ -21,7 +21,8 @@ const KEY = 'nightly';
 
 const DEFAULTS: NightlySettings = {
   enabled: false,
-  time: '03:00',
+  time: '00:40',
+  catchUpUntil: '08:30',
   matchUnmatched: true,
   gapReports: true,
   interviewGuides: true,
@@ -50,6 +51,9 @@ export function getNightlySettings(db: Db): NightlySettings {
   return {
     enabled: raw.enabled === true,
     time: /^\d{2}:\d{2}$/.test(raw.time ?? '') ? String(raw.time) : DEFAULTS.time,
+    catchUpUntil: /^\d{2}:\d{2}$/.test(raw.catchUpUntil ?? '')
+      ? String(raw.catchUpUntil)
+      : DEFAULTS.catchUpUntil,
     matchUnmatched: raw.matchUnmatched !== false,
     gapReports: raw.gapReports !== false,
     interviewGuides: raw.interviewGuides !== false,
@@ -196,13 +200,22 @@ export async function runNightly(db: Db): Promise<string> {
   }
 }
 
-/** 每天到点跑一次（按本地日期去重）。 */
+/** 每天到点跑一次（按本地日期去重）；休眠错过时只在窗口内补跑。 */
 async function tick(db: Db): Promise<void> {
   const settings = getNightlySettings(db);
   if (!settings.enabled || running) return;
 
   if (settings.lastRunAt && localDay(new Date(settings.lastRunAt)) === localDay()) return;
   if (localTime() < settings.time) return;
+
+  // 电脑休眠/关机导致错过：超过补跑截止时间就不跑了，避免按高峰价烧钱
+  if (localTime() > settings.catchUpUntil) {
+    saveNightlySettings(db, {
+      lastRunAt: new Date().toISOString(),
+      lastResult: `错过低谷窗口（电脑休眠/关机），今天不补跑（截止 ${settings.catchUpUntil}）`,
+    });
+    return;
+  }
 
   await runNightly(db);
 }

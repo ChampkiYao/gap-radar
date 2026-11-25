@@ -185,6 +185,10 @@ const nightlySchema = z.object({
     .string()
     .regex(/^\d{2}:\d{2}$/, '时间格式应为 HH:mm')
     .optional(),
+  catchUpUntil: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, '时间格式应为 HH:mm')
+    .optional(),
   matchUnmatched: z.boolean().optional(),
   gapReports: z.boolean().optional(),
   interviewGuides: z.boolean().optional(),

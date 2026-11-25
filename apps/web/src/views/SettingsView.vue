@@ -111,7 +111,8 @@ async function saveProfile(): Promise<void> {
 /** 夜间省钱任务（默认关闭）。 */
 const nightly = ref<NightlySettings>({
   enabled: false,
-  time: '03:00',
+  time: '00:40',
+  catchUpUntil: '08:30',
   matchUnmatched: true,
   gapReports: true,
   interviewGuides: true,
@@ -569,7 +570,8 @@ async function runTest(): Promise<void> {
             <div class="card-head">
               <span>夜间省钱任务</span>
               <span class="muted small">
-                默认关闭；低谷时段（北京时间约 00:30–08:30）批量跑贵的 LLM 操作
+                默认关闭；低谷时段（北京时间约 00:30–08:30）批量跑贵的 LLM 操作。
+                电脑休眠会错过定时，醒来只要还在「补跑截止」前会自动补跑。
               </span>
             </div>
           </template>
@@ -584,9 +586,22 @@ async function runTest(): Promise<void> {
                 v-model="nightly.time"
                 format="HH:mm"
                 value-format="HH:mm"
-                placeholder="03:00"
+                placeholder="00:40"
                 style="width: 140px"
               />
+              <span class="muted small">建议 00:40：低谷刚开始，通常还没休眠</span>
+            </el-form-item>
+            <el-form-item label="补跑截止">
+              <el-time-picker
+                v-model="nightly.catchUpUntil"
+                format="HH:mm"
+                value-format="HH:mm"
+                placeholder="08:30"
+                style="width: 140px"
+              />
+              <span class="muted small">
+                电脑休眠/关机错过时，只在这个时间前补跑；超过就跳过，避免高峰价
+              </span>
             </el-form-item>
             <el-form-item label="要跑的任务">
               <div class="nightly-tasks">

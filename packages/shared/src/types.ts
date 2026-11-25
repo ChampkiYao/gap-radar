@@ -251,8 +251,10 @@ export interface ProfileSettings {
 /** 夜间省钱任务配置（低谷时段批量跑 LLM）。 */
 export interface NightlySettings {
   enabled: boolean;
-  /** 本地时间 HH:mm，建议 03:00 左右（DeepSeek 低谷）。 */
+  /** 本地时间 HH:mm，建议 00:40 左右（DeepSeek 低谷刚开始）。 */
   time: string;
+  /** 补跑截止时间：电脑休眠/关机错过时，只在这个时间点前补跑。 */
+  catchUpUntil: string;
   /** 自动匹配还没匹配过的岗位。 */
   matchUnmatched: boolean;
   /** 给还没有缺口报告的批次补报告。 */
