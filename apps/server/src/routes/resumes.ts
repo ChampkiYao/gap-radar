@@ -16,6 +16,7 @@ import { getLlmSettings, getProfileSettings } from '../services/settings/store';
 import {
   activateResume,
   createResume,
+  deleteResume,
   getResume,
   listResumes,
   updateResume,
@@ -63,6 +64,12 @@ resumesRouter.put('/resumes/:id', (req, res) => {
   const parsed = resumeInputSchema.safeParse(req.body);
   if (!parsed.success) throw badRequest('简历内容不合法', parsed.error.issues);
   res.json({ ok: true, data: updateResume(getDb(), req.params.id, parsed.data) });
+});
+
+/** DELETE /api/resumes/:id —— 删除简历（启用中 / 有历史批次的不让删）。 */
+resumesRouter.delete('/resumes/:id', (req, res) => {
+  deleteResume(getDb(), req.params.id);
+  res.json({ ok: true, data: { deleted: true } });
 });
 
 /** POST /api/resumes/:id/activate */

@@ -103,13 +103,24 @@ export async function generateResumeAdvice(
 
   const resumeText = [
     `姓名：${resume.name}`,
-    `年限：${resume.years ?? '未知'} | 学历：${resume.degree || '未填'} | 城市：${resume.city || '未填'}`,
+    `年限：${resume.years ?? '未知'} | 学历：${resume.degree || '未填'} | 学校：${resume.school || '未填'} | 城市：${resume.city || '未填'}`,
+    `期望薪资：${resume.expectedSalary || '未填'}`,
     `技能：${resume.skills.join('、') || '未填'}`,
+    resume.works.length > 0
+      ? `工作经历：\n${resume.works
+          .map(
+            (work) =>
+              `- ${work.company}（${work.role}，${work.period}）：${work.highlights.join('；')}`,
+          )
+          .join('\n')}`
+      : '',
     resume.projects.length > 0
       ? `项目：\n${resume.projects
           .map((project) => `- ${project.name}（${project.role}，${project.period}）：${project.highlights.join('；')}`)
           .join('\n')}`
       : '',
+    resume.certificates.length > 0 ? `证书：${resume.certificates.join('、')}` : '',
+    resume.links.length > 0 ? `链接：${resume.links.join(' ')}` : '',
     `自我介绍：\n${resume.summaryMd}`,
   ]
     .filter(Boolean)

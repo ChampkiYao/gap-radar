@@ -33,9 +33,17 @@ export interface ResumePayload {
   summaryMd: string;
   skills: string[];
   projects: Array<{ name: string; role: string; period: string; highlights: string[] }>;
+  works: Array<{ company: string; role: string; period: string; highlights: string[] }>;
   years: number | null;
   degree: string;
+  school: string;
+  major: string;
   city: string;
+  phone: string;
+  email: string;
+  expectedSalary: string;
+  links: string[];
+  certificates: string[];
 }
 
 /** 列表。 */
@@ -61,4 +69,9 @@ export function activateResume(id: string): Promise<Resume> {
 /** 针对某个岗位改写简历：关键词覆盖 + 摘要 + 要点。 */
 export function tailorResume(resumeId: string, jobId: number): Promise<ResumeTailorResult> {
   return post<ResumeTailorResult>(`/resumes/${resumeId}/tailor`, { jobId });
+}
+
+/** 删除简历（启用中/有批次的不让删）。 */
+export function deleteResume(id: string): Promise<{ deleted: boolean }> {
+  return request<{ deleted: boolean }>(`/resumes/${id}`, { method: 'DELETE' });
 }

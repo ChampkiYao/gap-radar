@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -73,6 +73,15 @@ function migrate(db: Db): void {
   ensureColumn(db, 'crawl_tasks', 'current_total', 'INTEGER NOT NULL DEFAULT 0');
   // 投递分层：侦察 / 试水 / 正式
   ensureColumn(db, 'applications', 'tier', "TEXT NOT NULL DEFAULT 'formal'");
+  // 简历扩展：联系方式 / 教育 / 工作经历 / 链接
+  ensureColumn(db, 'resume', 'phone', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'email', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'expected_salary', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'school', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'major', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'works_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'resume', 'links_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'resume', 'certificates_json', "TEXT NOT NULL DEFAULT '[]'");
 
   // 状态枚举加过值（waiting_login），SQLite 的 CHECK 约束改不了，只能重建表
   ensureCrawlStatusConstraint(db);

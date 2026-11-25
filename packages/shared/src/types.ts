@@ -52,6 +52,14 @@ export interface ResumeProject {
   highlights: string[];
 }
 
+/** 简历里的工作经历。 */
+export interface ResumeWork {
+  company: string;
+  role: string;
+  period: string;
+  highlights: string[];
+}
+
 /** 简历（可多份，`isActive` 标记当前使用）。 */
 export interface Resume {
   id: string;
@@ -60,11 +68,21 @@ export interface Resume {
   summaryMd: string;
   skills: string[];
   projects: ResumeProject[];
+  works: ResumeWork[];
   years: number | null;
   /** 学历（大专/本科/硕士…），用于 hard 子分。 */
   degree: string;
+  /** 学校 / 专业。 */
+  school: string;
+  major: string;
   /** 所在城市，用于 hard 子分。 */
   city: string;
+  phone: string;
+  email: string;
+  /** 期望薪资（原文，如 15-18K）。 */
+  expectedSalary: string;
+  links: string[];
+  certificates: string[];
   isActive: boolean;
   updatedAt: string;
 }

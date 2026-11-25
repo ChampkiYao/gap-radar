@@ -6,11 +6,12 @@
  * Markdown 正文先存原文，P2 再上渲染预览；现在用等宽文本区保证编辑体验。
  */
 import { computed, onMounted, reactive, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import type { AnalysisDetail, Resume, ResumeAdvice, ResumeDraft } from '@gap/shared';
 import {
   activateResume,
   createResume,
+  deleteResume,
   fetchResumes,
   parseResumeFile,
   updateResume,
@@ -25,14 +26,29 @@ interface EditableProject {
   highlightsText: string;
 }
 
+interface EditableWork {
+  company: string;
+  role: string;
+  period: string;
+  highlightsText: string;
+}
+
 interface ResumeForm {
   name: string;
   years: number | null;
   degree: string;
+  school: string;
+  major: string;
   city: string;
+  phone: string;
+  email: string;
+  expectedSalary: string;
   skills: string[];
   summaryMd: string;
   projects: EditableProject[];
+  works: EditableWork[];
+  linksText: string;
+  certificatesText: string;
 }
 
 const resumes = ref<Resume[]>([]);
@@ -57,10 +73,18 @@ function blankForm(): ResumeForm {
     name: '',
     years: null,
     degree: '',
+    school: '',
+    major: '',
     city: '',
+    phone: '',
+    email: '',
+    expectedSalary: '',
     skills: [],
     summaryMd: '',
     projects: [],
+    works: [],
+    linksText: '',
+    certificatesText: '',
   };
 }
 
@@ -68,7 +92,12 @@ function fillForm(resume: Resume): void {
   form.name = resume.name;
   form.years = resume.years;
   form.degree = resume.degree;
+  form.school = resume.school;
+  form.major = resume.major;
   form.city = resume.city;
+  form.phone = resume.phone;
+  form.email = resume.email;
+  form.expectedSalary = resume.expectedSalary;
   form.skills = [...resume.skills];
   form.summaryMd = resume.summaryMd;
   form.projects = resume.projects.map((project) => ({
@@ -77,6 +106,14 @@ function fillForm(resume: Resume): void {
     period: project.period,
     highlightsText: project.highlights.join('\n'),
   }));
+  form.works = resume.works.map((work) => ({
+    company: work.company,
+    role: work.role,
+    period: work.period,
+    highlightsText: work.highlights.join('\n'),
+  }));
+  form.linksText = resume.links.join('\n');
+  form.certificatesText = resume.certificates.join('\n');
 }
 
 function toPayload(): Parameters<typeof createResume>[0] {
@@ -84,7 +121,12 @@ function toPayload(): Parameters<typeof createResume>[0] {
     name: form.name.trim(),
     years: form.years,
     degree: form.degree.trim(),
+    school: form.school.trim(),
+    major: form.major.trim(),
     city: form.city.trim(),
+    phone: form.phone.trim(),
+    email: form.email.trim(),
+    expectedSalary: form.expectedSalary.trim(),
     skills: form.skills,
     summaryMd: form.summaryMd,
     projects: form.projects.map((project) => ({
@@ -96,6 +138,23 @@ function toPayload(): Parameters<typeof createResume>[0] {
         .map((line) => line.trim())
         .filter((line) => line.length > 0),
     })),
+    works: form.works.map((work) => ({
+      company: work.company.trim(),
+      role: work.role.trim(),
+      period: work.period.trim(),
+      highlights: work.highlightsText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0),
+    })),
+    links: form.linksText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0),
+    certificates: form.certificatesText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0),
   };
 }
 
@@ -128,6 +187,43 @@ function createNew(): void {
 
 function addProject(): void {
   form.projects.push({ name: '', role: '', period: '', highlightsText: '' });
+}
+
+function removeProject(index: number): void {
+  form.projects.splice(index, 1);
+}
+
+function addWork(): void {
+  form.works.push({ company: '', role: '', period: '', highlightsText: '' });
+}
+
+function removeWork(index: number): void {
+  form.works.splice(index, 1);
+}
+
+/** 删除简历（后端会拦住启用中/有批次的）。 */
+async function removeResume(): Promise<void> {
+  const id = editingId.value;
+  if (!id) return;
+
+  try {
+    await ElMessageBox.confirm('删除这份简历？删除后不可恢复。', '删除简历', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    });
+  } catch {
+    return;
+  }
+
+  try {
+    await deleteResume(id);
+    ElMessage.success('已删除');
+    editingId.value = null;
+    await load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
 }
 
 /** 上传文件 → 后端解析成草稿 → 填进表单（不自动保存，先让人核对）。 */
@@ -166,10 +262,16 @@ function applyDraft(draft: ResumeDraft, filename: string): void {
     period: project.period,
     highlightsText: project.highlights.join('\n'),
   }));
-}
 
-function removeProject(index: number): void {
-  form.projects.splice(index, 1);
+  // 新字段从空开始，避免把上一份简历的信息带过来
+  form.school = '';
+  form.major = '';
+  form.phone = '';
+  form.email = '';
+  form.expectedSalary = '';
+  form.works = [];
+  form.linksText = '';
+  form.certificatesText = '';
 }
 
 async function save(): Promise<void> {
@@ -303,6 +405,9 @@ async function runAdvice(): Promise<void> {
               <el-button v-if="editingId && editingId !== activeId" text type="primary" @click="activate">
                 设为当前
               </el-button>
+              <el-button v-if="editingId && editingId !== activeId" text type="danger" @click="removeResume">
+                删除
+              </el-button>
             </div>
           </template>
 
@@ -321,6 +426,17 @@ async function runAdvice(): Promise<void> {
                 <el-option v-for="item in ['大专', '本科', '硕士', '博士']" :key="item" :label="item" :value="item" />
               </el-select>
               <el-input v-model="form.city" placeholder="例如：深圳" class="w-180 city" />
+            </el-form-item>
+
+            <el-form-item label="学校 / 专业">
+              <el-input v-model="form.school" placeholder="学校，例如：广州城市理工学院" class="w-260" />
+              <el-input v-model="form.major" placeholder="专业，例如：计算机科学与技术" class="w-240 major" />
+            </el-form-item>
+
+            <el-form-item label="联系方式">
+              <el-input v-model="form.phone" placeholder="手机" class="w-160" />
+              <el-input v-model="form.email" placeholder="邮箱" class="w-200 contact" />
+              <el-input v-model="form.expectedSalary" placeholder="期望薪资，例如 15-18K" class="w-160 salary" />
             </el-form-item>
 
             <el-form-item label="技能">
@@ -346,6 +462,32 @@ async function runAdvice(): Promise<void> {
               />
             </el-form-item>
 
+            <el-form-item label="工作经历">
+              <div class="projects">
+                <el-card
+                  v-for="(work, index) in form.works"
+                  :key="index"
+                  shadow="never"
+                  class="project-card"
+                >
+                  <div class="project-row">
+                    <el-input v-model="work.company" placeholder="公司" />
+                    <el-input v-model="work.role" placeholder="岗位" class="w-140" />
+                    <el-input v-model="work.period" placeholder="2023-01 ~ 2026-04" class="w-180" />
+                    <el-button text type="danger" @click="removeWork(index)">删除</el-button>
+                  </div>
+                  <el-input
+                    v-model="work.highlightsText"
+                    type="textarea"
+                    :rows="3"
+                    placeholder="一行一条：负责什么、做成什么（尽量带数字）"
+                  />
+                </el-card>
+
+                <el-button text type="primary" @click="addWork">+ 添加工作经历</el-button>
+              </div>
+            </el-form-item>
+
             <el-form-item label="项目">
               <div class="projects">
                 <el-card v-for="(project, index) in form.projects" :key="index" shadow="never" class="project-card">
@@ -365,6 +507,24 @@ async function runAdvice(): Promise<void> {
 
                 <el-button text type="primary" @click="addProject">+ 添加项目</el-button>
               </div>
+            </el-form-item>
+
+            <el-form-item label="证书">
+              <el-input
+                v-model="form.certificatesText"
+                type="textarea"
+                :rows="2"
+                placeholder="一行一个，例如：英语六级 / 软考中级"
+              />
+            </el-form-item>
+
+            <el-form-item label="链接">
+              <el-input
+                v-model="form.linksText"
+                type="textarea"
+                :rows="2"
+                placeholder="一行一个，例如：GitHub / 博客 / 作品集"
+              />
             </el-form-item>
           </el-form>
         </el-card>
@@ -527,8 +687,30 @@ async function runAdvice(): Promise<void> {
   width: 140px;
 }
 
+.w-160 {
+  width: 160px;
+}
+
 .w-180 {
   width: 180px;
+}
+
+.w-200 {
+  width: 200px;
+}
+
+.w-240 {
+  width: 240px;
+}
+
+.w-260 {
+  width: 260px;
+}
+
+.major,
+.contact,
+.salary {
+  margin-left: 8px;
 }
 
 .w-full {

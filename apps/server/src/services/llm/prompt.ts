@@ -61,9 +61,21 @@ function renderResume(resume: Resume): string {
   const text = [
     `【姓名】${resume.name}`,
     `【年限】${resume.years ?? '未知'} 年`,
-    `【学历】${resume.degree || '未填写'}`,
+    `【学历】${resume.degree || '未填写'}${resume.school ? `（${resume.school}${resume.major ? ` · ${resume.major}` : ''}）` : ''}`,
     `【城市】${resume.city || '未填写'}`,
+    `【期望薪资】${resume.expectedSalary || '未填写'}`,
     `【技能】${resume.skills.join('、') || '未填写'}`,
+    resume.works.length > 0
+      ? `【工作经历】\n${resume.works
+          .slice(0, 4)
+          .map(
+            (work) =>
+              `- ${work.company}（${work.role}，${work.period}）：${work.highlights.slice(0, 3).join('；')}`,
+          )
+          .join('\n')}`
+      : '',
+    resume.certificates.length > 0 ? `【证书】${resume.certificates.join('、')}` : '',
+    resume.links.length > 0 ? `【链接】${resume.links.join(' ')}` : '',
     projectLines ? `【项目】\n${projectLines}` : '',
     `【自我介绍】\n${resume.summaryMd}`,
   ]

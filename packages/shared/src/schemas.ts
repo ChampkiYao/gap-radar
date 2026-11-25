@@ -115,9 +115,27 @@ export const resumeInputSchema = z.object({
     )
     .max(30)
     .default([]),
+  works: z
+    .array(
+      z.object({
+        company: z.string().default(''),
+        role: z.string().default(''),
+        period: z.string().default(''),
+        highlights: z.array(z.string()).default([]),
+      }),
+    )
+    .max(30)
+    .default([]),
   years: z.coerce.number().int().min(0).max(60).nullable().default(null),
   degree: z.string().trim().max(20).default(''),
+  school: z.string().trim().max(100).default(''),
+  major: z.string().trim().max(100).default(''),
   city: z.string().trim().max(50).default(''),
+  phone: z.string().trim().max(30).default(''),
+  email: z.string().trim().max(100).default(''),
+  expectedSalary: z.string().trim().max(50).default(''),
+  links: z.array(z.string().trim()).max(10).default([]),
+  certificates: z.array(z.string().trim()).max(20).default([]),
 });
 
 export type ResumeInput = z.infer<typeof resumeInputSchema>;

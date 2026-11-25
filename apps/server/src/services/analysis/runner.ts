@@ -38,6 +38,16 @@ export function createAnalysis(db: Db, input: CreateAnalysisInput): CreatedAnaly
     throw notFound(`简历 ${input.resumeId} 不存在`);
   }
 
+  // 空简历跑匹配 = 白花钱：连技能/简介/项目/工作经历都没有，LLM 只能全判缺失
+  if (
+    resume.skills.length === 0 &&
+    resume.summaryMd.trim().length === 0 &&
+    resume.projects.length === 0 &&
+    resume.works.length === 0
+  ) {
+    throw badRequest('这份简历是空的：先去「简历」页填技能 / 简介 / 项目，再跑匹配');
+  }
+
   const running = db
     .prepare("select id from analysis where status in ('pending','running') limit 1")
     .get() as { id: string } | undefined;

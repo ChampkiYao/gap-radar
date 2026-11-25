@@ -35,13 +35,20 @@ function resumeText(resume: Resume): string {
   return [
     `姓名：${resume.name}`,
     `年限：${resume.years} 年`,
-    `学历：${resume.degree || '未填'} · 城市：${resume.city || '未填'}`,
+    `学历：${resume.degree || '未填'}${resume.school ? `（${resume.school}${resume.major ? ` · ${resume.major}` : ''}）` : ''} · 城市：${resume.city || '未填'}`,
+    `期望薪资：${resume.expectedSalary || '未填'}`,
     `技能：${resume.skills.join('、') || '（未填）'}`,
+    ...resume.works.map(
+      (work) =>
+        `工作：${work.company}｜${work.role}｜${work.period}\n${work.highlights.map((item) => `- ${item}`).join('\n')}`,
+    ),
     `简介：${resume.summaryMd || '（未填）'}`,
     ...resume.projects.map(
       (project) =>
         `项目：${project.name}｜角色：${project.role}｜时间：${project.period}\n${project.highlights.map((item) => `- ${item}`).join('\n')}`,
     ),
+    ...(resume.certificates.length > 0 ? [`证书：${resume.certificates.join('、')}`] : []),
+    ...(resume.links.length > 0 ? [`链接：${resume.links.join(' ')}`] : []),
   ].join('\n');
 }
 
