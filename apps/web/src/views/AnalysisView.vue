@@ -26,6 +26,7 @@ import {
   fetchCounterfactual,
   fetchMatches,
   generateGreeting,
+  resumeAnalysis,
 } from '@/api/analyses';
 import { fetchResumes, tailorResume } from '@/api/resumes';
 import { fetchProfileSettings } from '@/api/settings';
@@ -41,6 +42,7 @@ const direction = ref('');
 const onlyDirection = ref(true);
 const concurrency = ref(3);
 const starting = ref(false);
+const resuming = ref(false);
 
 const current = ref<AnalysisDetail | null>(null);
 const items = ref<MatchListItem[]>([]);
@@ -268,6 +270,29 @@ async function start(): Promise<void> {
   }
 }
 
+const remainingCount = computed(() =>
+  current.value
+    ? Math.max(current.value.jobCount - current.value.doneCount - current.value.failedCount, 0)
+    : 0,
+);
+
+/** 继续已暂停的批次：已跑过的命中缓存，基本只补剩下的。 */
+async function resumeCurrent(): Promise<void> {
+  if (!current.value || current.value.status !== 'paused') return;
+
+  resuming.value = true;
+  try {
+    await resumeAnalysis(current.value.id, concurrency.value);
+    await attach(current.value.id);
+    startPolling();
+    ElMessage.success('已继续，跑过的会走缓存');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '继续失败');
+  } finally {
+    resuming.value = false;
+  }
+}
+
 function startPolling(): void {
   stopPolling();
   timer = window.setInterval(() => {
@@ -484,6 +509,14 @@ function statusText(status: AnalysisDetail['status']): string {
         <span class="muted small">
           批次 {{ current.id }} · {{ current.model }} · prompt {{ current.promptVersion }}
         </span>
+        <el-button
+          v-if="current.status === 'paused'"
+          type="primary"
+          :loading="resuming"
+          @click="resumeCurrent"
+        >
+          继续匹配（剩 {{ remainingCount }}）
+        </el-button>
         <el-button v-if="current.status === 'done' && current.doneCount > 0" text type="primary" @click="goGap">
           查看缺口报告
         </el-button>

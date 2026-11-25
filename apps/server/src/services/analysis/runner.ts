@@ -216,6 +216,22 @@ export async function runAnalysis(db: Db, analysisId: string, concurrency = 3): 
 }
 
 /** 取消：只改状态，正在跑的那个岗位允许完成。 */
+/** 继续一个已暂停的批次：已跑过的会命中缓存，基本只补剩下的。 */
+export async function resumeAnalysis(
+  db: Db,
+  analysisId: string,
+  concurrency = 3,
+): Promise<void> {
+  const row = db.prepare('select status from analysis where id = ?').get(analysisId) as
+    | { status: string }
+    | undefined;
+  if (!row) throw notFound(`批次 ${analysisId} 不存在`);
+  if (row.status !== 'paused') throw badRequest('只有「已暂停」的批次可以继续');
+
+  db.prepare("update analysis set status = 'pending', error = null where id = ?").run(analysisId);
+  await runAnalysis(db, analysisId, concurrency);
+}
+
 export function cancelAnalysis(db: Db, analysisId: string): void {
   const row = db.prepare('select status from analysis where id = ?').get(analysisId) as
     | { status: string }

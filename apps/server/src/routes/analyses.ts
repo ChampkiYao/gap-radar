@@ -11,7 +11,12 @@ import type { AnalysisDetail, AnalysisStatus, MatchListItem, SubScores } from '@
 import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
-import { cancelAnalysis, createAnalysis, runAnalysis } from '../services/analysis/runner';
+import {
+  cancelAnalysis,
+  createAnalysis,
+  resumeAnalysis,
+  runAnalysis,
+} from '../services/analysis/runner';
 import { generateGreeting } from '../services/analysis/greeting';
 import { simulateCounterfactual } from '../services/analysis/counterfactual';
 import { getLlmSettings } from '../services/settings/store';
@@ -117,6 +122,28 @@ analysesRouter.get('/analyses/:id', (req, res) => {
 
   if (!row) throw notFound(`批次 ${req.params.id} 不存在`);
   res.json({ ok: true, data: mapAnalysis(row) });
+});
+
+/** POST /api/analyses/:id/resume —— 继续一个已暂停的批次。 */
+analysesRouter.post('/analyses/:id/resume', (req, res) => {
+  const db = getDb();
+  const parsed = z
+    .object({ concurrency: z.coerce.number().int().min(1).max(3).default(3) })
+    .safeParse(req.body ?? {});
+  if (!parsed.success) throw badRequest('参数不合法', parsed.error.issues);
+
+  // 先同步校验状态，错误能立刻返回；执行放后台
+  const row = db.prepare('select status from analysis where id = ?').get(req.params.id) as
+    | { status: string }
+    | undefined;
+  if (!row) throw notFound('批次不存在');
+  if (row.status !== 'paused') throw badRequest('只有「已暂停」的批次可以继续');
+
+  void resumeAnalysis(db, req.params.id, parsed.data.concurrency).catch((error: unknown) => {
+    console.error('[analysis] 继续失败', error);
+  });
+
+  res.status(202).json({ ok: true, data: { id: req.params.id } });
 });
 
 /** POST /api/analyses/:id/cancel */

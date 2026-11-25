@@ -36,6 +36,11 @@ export function fetchAnalysis(id: string): Promise<AnalysisDetail> {
   return get<AnalysisDetail>(`/analyses/${id}`);
 }
 
+/** 继续已暂停的批次（已跑过的命中缓存）。 */
+export function resumeAnalysis(id: string, concurrency = 3): Promise<{ id: string }> {
+  return post<{ id: string }>(`/analyses/${id}/resume`, { concurrency });
+}
+
 /** 取消。 */
 export function cancelAnalysis(id: string): Promise<{ id: string; status: string }> {
   return post<{ id: string; status: string }>(`/analyses/${id}/cancel`, {});
