@@ -100,12 +100,18 @@ export function buildGapPayload(
       salaryCountAll += 1;
     }
 
+    // 同一岗位里多个原始写法可能归一成同一个技能（React / React Hooks）：
+    // 每个岗位只计一次，否则 rate 会超过 1，报告 schema 直接校验失败。
+    const seenSkills = new Set<string>();
+
     for (const raw of match.missingSkills) {
       const canonical = canonicalizeSkill(raw);
       if (!canonical) continue;
       if (isNoiseSkill(canonical.display)) continue;
 
       const key = skillKey(canonical.display);
+      if (seenSkills.has(key)) continue;
+      seenSkills.add(key);
       const bucket = buckets.get(key) ?? {
         display: canonical.display,
         count: 0,
