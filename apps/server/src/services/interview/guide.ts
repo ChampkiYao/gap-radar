@@ -23,13 +23,15 @@ const SYSTEM_PROMPT = `你是目标岗位的面试官。基于岗位 JD 与候�
   ],
   "techQuestions": [{ "question": "技术深挖题", "answerPoints": ["要点"] }],
   "questionsToAsk": ["候选人可以反问的问题"],
-  "redFlags": ["从 JD 看需要注意的风险点，没有就空数组"]
+  "redFlags": ["从 JD 看需要注意的风险点，没有就空数组"],
+  "resumeTips": ["针对这份简历投这个岗位，建议改哪几处：具体到「把 X 改成 Y」"]
 }
 
 规则：
 - 题目要贴 JD 里的技术栈与业务，不要泛泛八股。
 - outline / answerPoints 要具体到能背，每条 40 字内。
 - 不编造候选人经历；resumeHook 只能用简历里出现过的项目名。
+- resumeTips 只给简历措辞/排序建议，基于简历已有事实，禁止编造新经历；3~5 条。
 - 只输出 JSON，不要代码块。`;
 
 function stripFence(raw: string): string {

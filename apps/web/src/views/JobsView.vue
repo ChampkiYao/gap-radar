@@ -656,6 +656,14 @@ async function saveManual(): Promise<void> {
           class="interview-summary"
         />
 
+        <div v-if="interview.resumeTips.length > 0" class="advice-section">
+          <div class="section-label">这份简历投该岗位，建议这样改</div>
+          <ul class="qa-outline">
+            <li v-for="item in interview.resumeTips" :key="item">{{ item }}</li>
+          </ul>
+          <div class="muted small">只给建议，不会改动你的基础简历；需要完整改写可在「匹配工作台」用「按该岗改写」。</div>
+        </div>
+
         <div class="advice-section">
           <div class="section-label">押题（按这个岗位的 JD 与你的简历生成）</div>
           <div v-for="(item, index) in interview.likelyQuestions" :key="item.question" class="qa">

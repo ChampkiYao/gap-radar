@@ -246,6 +246,8 @@ export const interviewGuideSchema = z.object({
     .max(10),
   questionsToAsk: z.array(z.string()).max(8),
   redFlags: z.array(z.string()).max(6),
+  /** 针对这份简历投该岗位的修改建议（不生成新简历，只给措辞建议）。 */
+  resumeTips: z.array(z.string()).max(8).default([]),
 });
 
 export type InterviewGuidePayload = z.infer<typeof interviewGuideSchema>;
