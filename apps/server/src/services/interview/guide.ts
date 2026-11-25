@@ -10,7 +10,7 @@ import type { Db } from '../../db/client';
 import { notFound, upstreamError } from '../../lib/errors';
 import { getJob } from '../jobs/query';
 import { chatJson } from '../llm/client';
-import { getLlmSettings } from '../settings/store';
+import { getLlmSettings, getProfileSettings } from '../settings/store';
 import { getResume } from '../resume/store';
 
 const SYSTEM_PROMPT = `你是目标岗位的面试官。基于岗位 JD 与候选人简历，出一份面试宝典。
@@ -87,9 +87,19 @@ export async function generateInterviewGuide(
   ].join('\n');
 
   const settings = getLlmSettings(db);
+  const direction = getProfileSettings(db).targetDirections;
   const messages = [
     { role: 'system' as const, content: SYSTEM_PROMPT },
-    { role: 'user' as const, content: `===== 岗位 =====\n${jobText}\n\n===== 候选人简历 =====\n${resumeText}` },
+    {
+      role: 'user' as const,
+      content: [
+        `===== 岗位 =====\n${jobText}`,
+        `===== 候选人简历 =====\n${resumeText}`,
+        direction ? `===== 候选人求职方向 =====\n${direction}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
   ];
 
   const first = await chatJson(settings, messages);

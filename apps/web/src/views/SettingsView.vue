@@ -472,7 +472,12 @@ async function runTest(): Promise<void> {
               />
             </el-form-item>
             <el-form-item label="关键词">
-              <el-input v-model="daily.keyword" placeholder="前端" style="width: 240px" />
+              <el-input
+                v-model="daily.keyword"
+                placeholder="前端 / AI Agent（多个用 / 分隔）"
+                style="width: 320px"
+              />
+              <div class="muted small">采集面可以宽一点，缺口和匹配会按「求职方向」收窄</div>
             </el-form-item>
             <el-form-item label="城市">
               <el-input v-model="daily.city" placeholder="深圳" style="width: 160px" />

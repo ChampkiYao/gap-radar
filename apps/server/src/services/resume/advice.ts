@@ -9,7 +9,7 @@ import { resumeAdviceSchema } from '@gap/shared';
 import type { Db } from '../../db/client';
 import { notFound, upstreamError } from '../../lib/errors';
 import { chatJson } from '../llm/client';
-import { getLlmSettings } from '../settings/store';
+import { getLlmSettings, getProfileSettings } from '../settings/store';
 import { getResume } from './store';
 
 const SYSTEM_PROMPT = `你是资深前端技术面试官兼简历顾问。基于候选人简历、目标岗位与技能缺口，给出可执行的修改建议。
@@ -117,12 +117,14 @@ export async function generateResumeAdvice(
     .slice(0, 4000);
 
   const settings = getLlmSettings(db);
+  const direction = getProfileSettings(db).targetDirections;
   const messages = [
     { role: 'system' as const, content: SYSTEM_PROMPT },
     {
       role: 'user' as const,
       content: [
         `===== 简历 =====\n${resumeText}`,
+        direction ? `===== 求职方向 =====\n${direction}（建议优先服务这个方向，不要建议转无关赛道）` : '',
         targets.length > 0 ? `===== 目标岗位（按匹配度）=====\n${targets.join('\n')}` : '',
         gaps.length > 0 ? `===== 高频缺口技能 =====\n${gaps.join('、')}` : '',
       ]

@@ -93,18 +93,36 @@ export async function runDailyNow(db: Db): Promise<string> {
       throw new Error('未登录 BOSS，跳过今日自动采集');
     }
 
-    const task = createCrawlTask(db, {
-      keyword: settings.keyword,
-      city: settings.city,
-      maxPages: settings.maxPages,
-    });
+    // 支持多关键词：前端 / AI Agent / 大模型——采集面宽一点，匹配再按方向收窄
+    const keywords = settings.keyword
+      .split(/[/、,，]/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
 
-    await runCrawlTask(db, task.id);
+    let fetched = 0;
+    let inserted = 0;
+    const failedKeywords: string[] = [];
 
-    const finished = getCrawlTask(db, task.id);
-    const fetched = finished?.fetched ?? 0;
-    const inserted = finished?.inserted ?? 0;
-    let summary = `采集 ${fetched} 条，新增 ${inserted} 条`;
+    for (const keyword of keywords) {
+      try {
+        const task = createCrawlTask(db, {
+          keyword,
+          city: settings.city,
+          maxPages: settings.maxPages,
+        });
+
+        await runCrawlTask(db, task.id);
+
+        const finished = getCrawlTask(db, task.id);
+        fetched += finished?.fetched ?? 0;
+        inserted += finished?.inserted ?? 0;
+      } catch (error) {
+        failedKeywords.push(`${keyword}（${error instanceof Error ? error.message : '失败'}）`);
+      }
+    }
+
+    let summary = `采集 ${fetched} 条（${keywords.length} 个关键词），新增 ${inserted} 条`;
+    if (failedKeywords.length > 0) summary += `；失败：${failedKeywords.join('、')}`;
 
     if (settings.match) {
       const resume = getActiveResume(db);
