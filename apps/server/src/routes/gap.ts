@@ -12,7 +12,7 @@ import type { GapReport } from '@gap/shared';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { buildGapPayload } from '../services/gap/aggregate';
-import { generateGapForAnalysis } from '../services/gap/generate';
+import { generateGapForAnalysis, gapKeywordClause } from '../services/gap/generate';
 import { resolveLearnCosts } from '../services/gap/learn-cost';
 import { buildGapMarkdown } from '../services/gap/markdown';
 import { canonicalizeSkill } from '../services/gap/skill-canonical';
@@ -58,17 +58,24 @@ function mapReportRow(row: ReportRow): GapReport {
 }
 
 /** GET /api/gap/global —— 全库合并缺口（每个岗位取历史最高分的那次匹配）。 */
-gapRouter.get('/gap/global', async (_req, res) => {
+gapRouter.get('/gap/global', async (req, res) => {
   const db = getDb();
+
+  const parsed = z
+    .object({ keyword: z.string().trim().max(50).default('') })
+    .safeParse(req.query);
+  if (!parsed.success) throw badRequest('keyword 不合法', parsed.error.issues);
+
+  const filter = gapKeywordClause(parsed.data.keyword);
 
   const rows = db
     .prepare(
       `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company
        from matches m join jobs j on j.id = m.job_id
-       where j.archived_at = ''
+       where j.archived_at = ''${filter.sql}
          and m.score = (select max(m2.score) from matches m2 where m2.job_id = m.job_id)`,
     )
-    .all() as unknown as MatchRow[];
+    .all(...filter.params) as unknown as MatchRow[];
 
   const seen = new Set<number>();
   const unique = rows.filter((row) => {
@@ -133,15 +140,32 @@ gapRouter.get('/gap/global', async (_req, res) => {
   res.json({ ok: true, data: report });
 });
 
-/** POST /api/analyses/:id/gap —— 生成并落库。 */
+/** POST /api/analyses/:id/gap —— 生成并落库（可带岗位方向关键词）。 */
 gapRouter.post('/analyses/:id/gap', async (req, res) => {
-  const report = await generateGapForAnalysis(getDb(), String(req.params.id));
+  const parsed = z
+    .object({ keyword: z.string().trim().max(50).optional() })
+    .safeParse(req.body ?? {});
+
+  if (!parsed.success) throw badRequest('keyword 不合法', parsed.error.issues);
+
+  const report = await generateGapForAnalysis(
+    getDb(),
+    String(req.params.id),
+    parsed.data.keyword ?? '',
+  );
+
   res.status(201).json({ ok: true, data: report });
 });
 
 /** POST /api/gap/regenerate —— 批量重算多个批次（归档岗位自动排除）。 */
 gapRouter.post('/gap/regenerate', async (req, res) => {
-  const parsed = z.object({ analysisIds: z.array(z.string().min(1)).min(1).max(100) }).safeParse(req.body);
+  const parsed = z
+    .object({
+      analysisIds: z.array(z.string().min(1)).min(1).max(100),
+      keyword: z.string().trim().max(50).optional(),
+    })
+    .safeParse(req.body);
+
   if (!parsed.success) throw badRequest('analysisIds 不合法', parsed.error.issues);
 
   const db = getDb();
@@ -154,7 +178,7 @@ gapRouter.post('/gap/regenerate', async (req, res) => {
 
   for (const analysisId of parsed.data.analysisIds) {
     try {
-      const report = await generateGapForAnalysis(db, analysisId);
+      const report = await generateGapForAnalysis(db, analysisId, parsed.data.keyword ?? '');
       results.push({ analysisId, ok: true, gaps: report.gaps.length });
     } catch (error) {
       results.push({

@@ -5,9 +5,9 @@
 import type { GapReport } from '@gap/shared';
 import { get, post } from './client';
 
-/** 为某个批次生成报告（会调用一次 LLM 标注未知技能的学习成本）。 */
-export function generateGap(analysisId: string): Promise<GapReport> {
-  return post<GapReport>(`/analyses/${analysisId}/gap`, {});
+/** 为某个批次生成报告（keyword 可选：只统计标题匹配的岗位）。 */
+export function generateGap(analysisId: string, keyword = ''): Promise<GapReport> {
+  return post<GapReport>(`/analyses/${analysisId}/gap`, { keyword });
 }
 
 /** 取该批次最近一次生成的报告。 */
@@ -16,8 +16,9 @@ export function fetchGap(analysisId: string): Promise<GapReport> {
 }
 
 /** 全库合并报告（每个岗位取最高分，不落库）。 */
-export function fetchGlobalGap(): Promise<GapReport> {
-  return get<GapReport>('/gap/global');
+export function fetchGlobalGap(keyword = ''): Promise<GapReport> {
+  const query = keyword.trim() ? `?keyword=${encodeURIComponent(keyword.trim())}` : '';
+  return get<GapReport>(`/gap/global${query}`);
 }
 
 export interface RegenerateResult {
@@ -28,8 +29,11 @@ export interface RegenerateResult {
 }
 
 /** 批量重算多个批次的报告（归档岗位自动排除）。 */
-export function regenerateGaps(analysisIds: string[]): Promise<{ results: RegenerateResult[] }> {
-  return post<{ results: RegenerateResult[] }>('/gap/regenerate', { analysisIds });
+export function regenerateGaps(
+  analysisIds: string[],
+  keyword = '',
+): Promise<{ results: RegenerateResult[] }> {
+  return post<{ results: RegenerateResult[] }>('/gap/regenerate', { analysisIds, keyword });
 }
 
 /** 下载 Markdown 文本（前端自己触发下载，避免 window.open 被拦截）。 */

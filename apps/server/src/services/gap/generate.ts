@@ -31,23 +31,48 @@ function parseMissing(raw: string): string[] {
   }
 }
 
-export async function generateGapForAnalysis(db: Db, analysisId: string): Promise<GapReport> {
+/** 把「前端 / 全栈」拆成多个 LIKE 条件（全局合并报告也用它）。 */
+export function gapKeywordClause(keyword: string): { sql: string; params: string[] } {
+  const words = keyword
+    .split(/[/、,，]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+
+  if (words.length === 0) return { sql: '', params: [] };
+
+  return {
+    sql: ` and (${words.map(() => 'j.title like ?').join(' or ')})`,
+    params: words.map((word) => `%${word}%`),
+  };
+}
+
+export async function generateGapForAnalysis(
+  db: Db,
+  analysisId: string,
+  keyword = '',
+): Promise<GapReport> {
   const analysis = db
     .prepare('select id, job_count, cost_usd from analysis where id = ?')
     .get(analysisId) as { id: string; job_count: number; cost_usd: number } | undefined;
 
   if (!analysis) throw notFound(`批次 ${analysisId} 不存在`);
 
+  const filter = gapKeywordClause(keyword);
+
   const rows = db
     .prepare(
       `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company
        from matches m join jobs j on j.id = m.job_id
-       where m.analysis_id = ? and j.archived_at = ''`,
+       where m.analysis_id = ? and j.archived_at = ''${filter.sql}`,
     )
-    .all(analysis.id) as unknown as MatchRow[];
+    .all(analysis.id, ...filter.params) as unknown as MatchRow[];
 
   if (rows.length === 0) {
-    throw badRequest('这个批次没有未归档的匹配结果：先跑匹配，或把归档的岗位恢复');
+    throw badRequest(
+      keyword
+        ? `这个批次里没有标题包含「${keyword}」的未归档岗位`
+        : '这个批次没有未归档的匹配结果：先跑匹配，或把归档的岗位恢复',
+    );
   }
 
   const matches = rows.map((row) => ({

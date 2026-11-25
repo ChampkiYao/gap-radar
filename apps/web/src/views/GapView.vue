@@ -28,6 +28,8 @@ const selectedId = ref('');
 const report = ref<GapReport | null>(null);
 const loading = ref(false);
 const generating = ref(false);
+/** 岗位方向过滤：空 = 全部；「前端 / 全栈」会拆成多个匹配。 */
+const keyword = ref('');
 
 const selectedAnalysis = computed(() =>
   analyses.value.find((item) => item.id === selectedId.value) ?? null,
@@ -104,7 +106,8 @@ async function loadReport(analysisId: string): Promise<void> {
   loading.value = true;
   report.value = null;
   try {
-    report.value = analysisId === 'all' ? await fetchGlobalGap() : await fetchGap(analysisId);
+    report.value =
+      analysisId === 'all' ? await fetchGlobalGap(keyword.value) : await fetchGap(analysisId);
   } catch {
     // 还没生成过：保持空状态，等用户点按钮
     report.value = null;
@@ -128,9 +131,13 @@ async function generate(): Promise<void> {
   try {
     report.value =
       selectedId.value === 'all'
-        ? await fetchGlobalGap()
-        : await generateGap(selectedId.value);
-    ElMessage.success(`报告已生成：${report.value.gaps.length} 个缺口`);
+        ? await fetchGlobalGap(keyword.value)
+        : await generateGap(selectedId.value, keyword.value);
+    ElMessage.success(
+      keyword.value.trim()
+        ? `已按「${keyword.value.trim()}」重算：${report.value.gaps.length} 个缺口`
+        : `报告已生成：${report.value.gaps.length} 个缺口`,
+    );
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '生成失败');
   } finally {
@@ -143,6 +150,7 @@ const batchVisible = ref(false);
 const batchSelected = ref<string[]>([]);
 const batchRunning = ref(false);
 const batchResults = ref<RegenerateResult[]>([]);
+const batchKeyword = ref('');
 
 const doneAnalyses = computed(() => analyses.value.filter((item) => item.status === 'done'));
 const allSelected = computed(
@@ -152,6 +160,7 @@ const allSelected = computed(
 function openBatch(): void {
   batchSelected.value = doneAnalyses.value.map((item) => item.id);
   batchResults.value = [];
+  batchKeyword.value = keyword.value;
   batchVisible.value = true;
 }
 
@@ -169,7 +178,7 @@ async function runBatch(): Promise<void> {
   batchResults.value = [];
 
   try {
-    const { results } = await regenerateGaps(batchSelected.value);
+    const { results } = await regenerateGaps(batchSelected.value, batchKeyword.value);
     batchResults.value = results;
 
     const ok = results.filter((item) => item.ok).length;
@@ -245,6 +254,13 @@ function percent(rate: number): string {
             :value="item.id"
           />
         </el-select>
+        <el-input
+          v-model="keyword"
+          placeholder="岗位方向：如 前端 / 全栈（留空=全部）"
+          clearable
+          style="width: 260px"
+          @keyup.enter="generate"
+        />
         <el-button type="primary" :loading="generating" :disabled="!selectedId" @click="generate">
           {{ selectedId === 'all' ? '刷新合并报告' : report ? '重新生成' : '生成报告' }}
         </el-button>
@@ -416,6 +432,13 @@ function percent(rate: number): string {
         <span class="muted small">共 {{ doneAnalyses.length }} 个已完成批次</span>
       </div>
 
+      <el-input
+        v-model="batchKeyword"
+        placeholder="岗位方向：如 前端 / 全栈（留空=全部岗位）"
+        clearable
+        class="batch-keyword"
+      />
+
       <el-checkbox-group v-model="batchSelected" class="batch-list">
         <el-checkbox
           v-for="item in doneAnalyses"
@@ -522,6 +545,10 @@ function percent(rate: number): string {
 
 .batch-alert {
   margin-bottom: 10px;
+}
+
+.batch-keyword {
+  margin-bottom: 8px;
 }
 
 .batch-toolbar {
