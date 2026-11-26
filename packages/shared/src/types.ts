@@ -549,6 +549,8 @@ export interface PageResult<T> {
 /** 岗位筛选项（下拉框与滑条的取值范围）。 */
 export interface JobFilters {
   cities: string[];
+  /** 区/商圈（宝安区、南山区…），按岗位数降序。 */
+  areas: string[];
   experiences: string[];
   degrees: string[];
   salaryRange: { min: number | null; max: number | null };

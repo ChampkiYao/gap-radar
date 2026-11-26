@@ -45,6 +45,15 @@ function buildWhere(query: JobQuery): WhereParts {
     conditions.push('j.source = @source');
     params['source'] = query.source;
   }
+  const selectedAreas = query.areas ?? [];
+  if (selectedAreas.length > 0) {
+    const placeholders = selectedAreas.map((_area, index) => `@area${index}`);
+    conditions.push(`j.area in (${placeholders.join(', ')})`);
+    selectedAreas.forEach((area, index) => {
+      params[`area${index}`] = area;
+    });
+  }
+
   const selectedTags = query.tags ?? [];
   if (selectedTags.length > 0) {
     const groups: string[] = [];
@@ -146,6 +155,10 @@ export function getJobFilters(db: Db): JobFilters {
   const experiences = pick(
     "select distinct experience as value from jobs where experience <> '' and archived_at = '' order by experience",
   );
+  const areas = pick(
+    `select area as value from jobs where area <> '' and archived_at = ''
+     group by area order by count(*) desc limit 30`,
+  );
   const degrees = pick(
     "select distinct degree as value from jobs where degree <> '' and archived_at = '' order by degree",
   );
@@ -176,6 +189,7 @@ export function getJobFilters(db: Db): JobFilters {
 
   return {
     cities,
+    areas,
     experiences,
     degrees,
     salaryRange: { min: range?.min ?? null, max: range?.max ?? null },

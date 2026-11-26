@@ -100,6 +100,16 @@ export const jobQuerySchema = z.object({
         .map((item) => item.trim())
         .filter((item) => item.length > 0),
     ),
+  /** 区域筛选：逗号分隔，多个区按「任一」匹配。 */
+  areas: z
+    .string()
+    .optional()
+    .transform((value) =>
+      (value ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
+    ),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   sort: z.enum(['salary_desc', 'fetched_desc', 'score_desc']).default('fetched_desc'),

@@ -25,6 +25,8 @@ export interface JobListParams {
   source?: 'boss' | 'manual';
   /** 业务标签（多选，按「任一」匹配）。 */
   tags?: Array<'广告投放' | '游戏' | '中后台' | '电商' | 'AI'>;
+  /** 区域（多选，按「任一」匹配，如 宝安区）。 */
+  areas?: string[];
   salaryMin?: number;
   salaryMax?: number;
   onlyUnmatched?: boolean;
@@ -43,6 +45,7 @@ function buildQuery(params: JobListParams): string {
   if (params.exp) search.set('exp', params.exp);
   if (params.source) search.set('source', params.source);
   if (params.tags && params.tags.length > 0) search.set('tags', params.tags.join(','));
+  if (params.areas && params.areas.length > 0) search.set('areas', params.areas.join(','));
   if (params.salaryMin !== undefined) search.set('salaryMin', String(params.salaryMin));
   if (params.salaryMax !== undefined) search.set('salaryMax', String(params.salaryMax));
   if (params.onlyUnmatched) search.set('onlyUnmatched', 'true');

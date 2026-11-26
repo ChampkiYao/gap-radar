@@ -378,6 +378,22 @@ async function saveManual(): Promise<void> {
           />
         </el-select>
         <el-select
+          v-model="store.query.areas"
+          multiple
+          collapse-tags
+          collapse-tags-tooltip
+          placeholder="区域（可多选）"
+          class="w-180"
+          @change="store.applyFilters()"
+        >
+          <el-option
+            v-for="area in store.filters?.areas ?? []"
+            :key="area"
+            :label="area"
+            :value="area"
+          />
+        </el-select>
+        <el-select
           v-model="store.query.tags"
           multiple
           collapse-tags

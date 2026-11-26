@@ -15,6 +15,7 @@ interface QueryState {
   exp: string;
   source: '' | 'boss' | 'manual';
   tags: Array<'广告投放' | '游戏' | '中后台' | '电商' | 'AI'>;
+  areas: string[];
   salaryMin: number | undefined;
   salaryMax: number | undefined;
   onlyUnmatched: boolean;
@@ -31,6 +32,7 @@ function defaultQuery(): QueryState {
     exp: '',
     source: '',
     tags: [],
+    areas: [],
     salaryMin: undefined,
     salaryMax: undefined,
     onlyUnmatched: false,
@@ -64,6 +66,7 @@ export const useJobsStore = defineStore('jobs', () => {
         exp: query.exp || undefined,
         source: query.source || undefined,
         tags: query.tags.length > 0 ? query.tags : undefined,
+        areas: query.areas.length > 0 ? query.areas : undefined,
         salaryMin: query.salaryMin,
         salaryMax: query.salaryMax,
         onlyUnmatched: query.onlyUnmatched,
