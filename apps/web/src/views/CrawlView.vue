@@ -439,7 +439,7 @@ function filterSummary(filters: CrawlFilters): string {
       <div class="session-row">
         <span class="muted small">
           采集器使用独立浏览器窗口（{{ session?.browser === 'edge' ? 'Edge' : 'Chrome' }}，裸 CDP），
-          登录一次即可；登录态存在 data/pw-profile。扫码后点「我已完成登录」。
+          登录态存在 data/pw-profile-edge。扫码后点「我已完成登录」。
         </span>
         <div class="session-actions">
           <el-button type="primary" @click="openQrLogin">扫码登录</el-button>
@@ -449,6 +449,14 @@ function filterSummary(filters: CrawlFilters): string {
           <el-button v-if="session?.browserOpen || session?.loggedIn" @click="logout">退出登录</el-button>
         </div>
       </div>
+
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        class="session-tip"
+        title="BOSS 同一账号只能保持一个登录：这里登录会把日常浏览器顶掉，反之亦然。建议采集前扫码，采集跑完再切回日常浏览器。"
+      />
 
       <div v-if="session?.finalUrl" class="muted small session-url">
         当前窗口地址：{{ session.finalUrl }}
@@ -737,6 +745,10 @@ function filterSummary(filters: CrawlFilters): string {
 .session-url {
   margin-top: 8px;
   word-break: break-all;
+}
+
+.session-tip {
+  margin-top: 10px;
 }
 
 .qr-box {
