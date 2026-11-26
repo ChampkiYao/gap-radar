@@ -174,6 +174,8 @@ export const llmMatchSchema = z.object({
   }),
   matchedSkills: z.array(z.string()).max(50),
   missingSkills: z.array(z.string()).max(50),
+  /** JD 里标注「加分/优先/了解即可」的技能：不算硬缺口。 */
+  bonusSkills: z.array(z.string()).max(50).default([]),
   verdict: z.string().max(200),
   pros: z.array(z.string()).max(10),
   cons: z.array(z.string()).max(10),

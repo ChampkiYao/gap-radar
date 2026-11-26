@@ -23,7 +23,8 @@ export function buildSystemPrompt(): string {
 {
   "scores": { "skill": 0-100, "experience": 0-100, "business": 0-100, "hard": 0-100 },
   "matchedSkills": ["简历具备且 JD 要求的技能"],
-  "missingSkills": ["JD 要求但简历没有体现的技能"],
+  "missingSkills": ["JD 硬性要求但简历没有体现的技能"],
+  "bonusSkills": ["JD 标注加分/优先/了解即可/非必须的技能，不算缺口"],
   "verdict": "一句话结论（不超过 40 字）",
   "pros": ["优势，最多 3 条"],
   "cons": ["劣势，最多 3 条"],
@@ -43,6 +44,8 @@ export function buildSystemPrompt(): string {
 
 规则：
 - 技能名统一用 JD 里的原始写法（JD 写 Vue3 就别写 Vue.js）。
+- 严格区分「硬性要求」和「加分项」：JD 里出现「加分 / 优先 / 了解即可 / 非必须 / 有更好」的技能放进 bonusSkills，
+  不要放进 missingSkills；missingSkills 只写硬性要求里缺的。
 - missingSkills 只写 JD 明确要求、简历确实没有的；不要脑补。
 - greeting 是给 HR 的第一句话：一句问候 + 一个和岗位最相关的经历/技能 + 表达意向；
   口语化、不卑不亢，不编造简历里没有的经历，不要出现「简历」「JD」这类词。

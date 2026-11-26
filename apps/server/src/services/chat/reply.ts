@@ -56,7 +56,11 @@ function stripFence(raw: string): string {
 /** 生成回复建议。`jobId` 可选：带上岗位信息会更贴 JD。 */
 export async function generateChatReply(
   db: Db,
-  input: { message: string; jobId?: number | null },
+  input: {
+    message: string;
+    jobId?: number | null;
+    history?: Array<{ role: 'hr' | 'me'; content: string }>;
+  },
 ): Promise<ChatReplyResult> {
   const message = input.message.trim();
   if (message.length === 0) throw badRequest('先把 HR 的消息粘进来');
@@ -85,9 +89,17 @@ export async function generateChatReply(
       role: 'user',
       content: [
         `===== HR 的消息 =====\n${message}`,
+        input.history && input.history.length > 0
+          ? `===== 之前的聊天 =====\n${input.history
+              .slice(-20)
+              .map((item) => `${item.role === 'hr' ? 'HR' : '我'}：${item.content}`)
+              .join('\n')}`
+          : '',
         `===== 岗位 =====\n${jobText}`,
         `===== 我的简历 =====\n${resumeText}`,
-      ].join('\n\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     },
   ]);
 

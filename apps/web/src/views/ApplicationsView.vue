@@ -14,6 +14,8 @@ import type {
   ApplicationStats,
   ApplicationStatus,
   ApplicationTier,
+  ChatAnalysis,
+  ChatMessage,
   ChatReplyResult,
   TargetCompany,
 } from '@gap/shared';
@@ -28,7 +30,13 @@ import {
   fetchTargetCompanies,
   removeTargetCompany,
 } from '@/api/targets';
-import { generateChatReply } from '@/api/chat';
+import {
+  addChatMessage,
+  analyzeChat,
+  deleteChatMessage,
+  fetchChatMessages,
+  generateChatReply,
+} from '@/api/chat';
 
 const TIER_META: Array<{ value: ApplicationTier; label: string }> = [
   { value: 'recon', label: '侦察' },
@@ -56,29 +64,96 @@ const targets = ref<TargetCompany[]>([]);
 const newTarget = ref('');
 const targetSaving = ref(false);
 
-/** HR 话术建议。 */
+/** HR 话术建议与聊天记录。 */
 const chatVisible = ref(false);
 const chatJob = ref<Application | null>(null);
 const chatMessage = ref('');
 const chatLoading = ref(false);
 const chatResult = ref<ChatReplyResult | null>(null);
+const chatMessages = ref<ChatMessage[]>([]);
+const chatRole = ref<'hr' | 'me'>('hr');
+const chatDraft = ref('');
+const chatSaving = ref(false);
+const chatAnalysis = ref<ChatAnalysis | null>(null);
+const chatAnalyzing = ref(false);
 
-function openChat(row: Application): void {
+async function openChat(row: Application): Promise<void> {
   chatJob.value = row;
   chatMessage.value = '';
   chatResult.value = null;
+  chatAnalysis.value = null;
+  chatRole.value = 'hr';
+  chatDraft.value = '';
   chatVisible.value = true;
+
+  try {
+    chatMessages.value = await fetchChatMessages(row.jobId);
+  } catch {
+    chatMessages.value = [];
+  }
+}
+
+async function addChat(): Promise<void> {
+  if (!chatJob.value) return;
+
+  const content = chatDraft.value.trim();
+  if (content.length === 0) {
+    ElMessage.warning('先输入一条消息');
+    return;
+  }
+
+  chatSaving.value = true;
+  try {
+    const saved = await addChatMessage(chatJob.value.jobId, chatRole.value, content);
+    chatMessages.value = [...chatMessages.value, saved];
+    chatDraft.value = '';
+    if (chatRole.value === 'hr') chatMessage.value = content;
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    chatSaving.value = false;
+  }
+}
+
+async function removeChat(item: ChatMessage): Promise<void> {
+  try {
+    await deleteChatMessage(item.id);
+    chatMessages.value = chatMessages.value.filter((message) => message.id !== item.id);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
+
+async function analyzeCurrentChat(): Promise<void> {
+  if (!chatJob.value) return;
+  if (chatMessages.value.length === 0) {
+    ElMessage.warning('先加几条聊天记录');
+    return;
+  }
+
+  chatAnalyzing.value = true;
+  try {
+    chatAnalysis.value = await analyzeChat(chatJob.value.jobId);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '分析失败');
+  } finally {
+    chatAnalyzing.value = false;
+  }
 }
 
 async function generateReply(): Promise<void> {
   if (chatMessage.value.trim().length === 0) {
-    ElMessage.warning('先把 HR 的消息粘进来');
+    ElMessage.warning('先把 HR 最新一条消息粘进来，或在上面记录聊天');
     return;
   }
 
   chatLoading.value = true;
   try {
-    chatResult.value = await generateChatReply(chatMessage.value, chatJob.value?.jobId ?? null);
+    chatResult.value = await generateChatReply(
+      chatMessage.value,
+      chatJob.value?.jobId ?? null,
+      chatMessages.value.map((item) => ({ role: item.role, content: item.content })),
+    );
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '生成失败');
   } finally {
@@ -457,17 +532,77 @@ onMounted(async () => {
       <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
     </el-card>
 
-    <el-dialog v-model="chatVisible" title="HR 话术建议" width="760px">
+    <el-dialog v-model="chatVisible" title="HR 聊天与话术" width="820px">
       <div class="muted small chat-job">
         {{ chatJob?.job.title }} · {{ chatJob?.job.company }} ·
         {{ chatJob?.job.salaryText || '薪资未标' }}
       </div>
 
+      <div class="chat-panel">
+        <div class="chat-panel-head">
+          <span>聊天记录（{{ chatMessages.length }} 条）</span>
+          <el-button text type="primary" :loading="chatAnalyzing" @click="analyzeCurrentChat">
+            AI 分析这段聊天
+          </el-button>
+        </div>
+
+        <div class="chat-history">
+          <div v-for="item in chatMessages" :key="item.id" class="chat-line">
+            <el-tag size="small" :type="item.role === 'hr' ? 'success' : 'primary'" effect="plain">
+              {{ item.role === 'hr' ? 'HR' : '我' }}
+            </el-tag>
+            <span class="chat-content">{{ item.content }}</span>
+            <el-button link type="danger" size="small" @click="removeChat(item)">删除</el-button>
+          </div>
+          <div v-if="chatMessages.length === 0" class="muted small">
+            还没有记录。把 HR 说的话粘到下面，先存成聊天记录，再让 AI 分析。
+          </div>
+        </div>
+
+        <div class="chat-add">
+          <el-select v-model="chatRole" style="width: 90px">
+            <el-option label="HR" value="hr" />
+            <el-option label="我" value="me" />
+          </el-select>
+          <el-input
+            v-model="chatDraft"
+            placeholder="粘贴一条消息，回车保存"
+            @keyup.enter="addChat"
+          />
+          <el-button :loading="chatSaving" @click="addChat">添加</el-button>
+        </div>
+      </div>
+
+      <el-card v-if="chatAnalysis" shadow="never" class="chat-analysis">
+        <div class="analysis-line"><b>现在的情况：</b>{{ chatAnalysis.summary }}</div>
+        <div v-if="chatAnalysis.signals.length > 0" class="analysis-line">
+          <b>HR 信号：</b>
+          <ul class="chat-tip-list">
+            <li v-for="item in chatAnalysis.signals" :key="item">{{ item }}</li>
+          </ul>
+        </div>
+        <div v-if="chatAnalysis.nextActions.length > 0" class="analysis-line">
+          <b>下一步：</b>
+          <ol class="chat-tip-list">
+            <li v-for="item in chatAnalysis.nextActions" :key="item">{{ item }}</li>
+          </ol>
+        </div>
+        <div v-if="chatAnalysis.suggestedReply" class="analysis-line">
+          <b>建议回复：</b>{{ chatAnalysis.suggestedReply }}
+          <el-button text type="primary" size="small" @click="copyReply(chatAnalysis.suggestedReply)">
+            复制
+          </el-button>
+        </div>
+      </el-card>
+
+      <el-divider />
+
+      <div class="section-label">生成回复建议（会带上上面的聊天记录）</div>
       <el-input
         v-model="chatMessage"
         type="textarea"
-        :rows="5"
-        placeholder="把 HR 刚发的消息粘进来，例如：『你好，看你的经历挺匹配的，期望薪资多少？方便什么时候面试？』"
+        :rows="4"
+        placeholder="把 HR 最新一条消息粘进来，例如：『你好，看你的经历挺匹配的，期望薪资多少？方便什么时候面试？』"
       />
       <div class="chat-actions">
         <el-button type="primary" :loading="chatLoading" @click="generateReply">
@@ -597,6 +732,57 @@ onMounted(async () => {
 .chat-tip-list {
   margin: 4px 0 0;
   padding-left: 18px;
+}
+
+.chat-panel {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+
+.chat-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.chat-history {
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chat-line {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+
+.chat-content {
+  flex: 1;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chat-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.chat-analysis {
+  margin-bottom: 4px;
+}
+
+.analysis-line {
+  margin-bottom: 6px;
+  line-height: 1.6;
 }
 
 .due-item {

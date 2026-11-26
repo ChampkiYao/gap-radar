@@ -212,3 +212,13 @@ CREATE TABLE IF NOT EXISTS target_companies (
   note       TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
+
+-- HR 聊天记录：按岗位保存，建议与聊天分开
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id     INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  role       TEXT NOT NULL,
+  content    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_job ON chat_messages (job_id, created_at);

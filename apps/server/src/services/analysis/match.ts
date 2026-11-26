@@ -115,6 +115,14 @@ export async function matchJob(options: {
   }
 
   const tokens = totalTokens(usage);
+  // 兜底：模型有时把加分项也塞进 missing，统一剔掉（按小写/去空格比较）
+  const bonusKeys = new Set(parsed.bonusSkills.map((skill) => skill.toLowerCase().replace(/\s+/g, '')));
+  parsed = {
+    ...parsed,
+    missingSkills: parsed.missingSkills.filter(
+      (skill) => !bonusKeys.has(skill.toLowerCase().replace(/\s+/g, '')),
+    ),
+  };
   parsed = applyOrFix(parsed, resume, job.jdText);
   writeCache(db, key, settings.model, parsed, tokens);
 

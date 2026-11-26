@@ -18,6 +18,14 @@
     return el && el.innerText ? el.innerText.replace(/\s+/g, ' ').trim() : '';
   }
 
+  function firstText(selectors) {
+    for (var i = 0; i < selectors.length; i += 1) {
+      var value = text(selectors[i]);
+      if (value) return value;
+    }
+    return '';
+  }
+
   function button(label, onClick) {
     var el = document.createElement('button');
     el.textContent = label;
@@ -42,8 +50,16 @@
   box.appendChild(
     button('导入到 Gap Radar', function () {
       var title = text('h1') || document.title || '';
-      var company = text('.company-info .name') || text('.company-name') || text('.sider-company .name');
-      var salary = text('.salary') || text('.job-salary') || text('.info-primary .salary');
+      var company = firstText([
+        '.sider-company .company-name',
+        '.company-info .company-name',
+        '.company-info .name',
+        '.job-company',
+        '.company-name',
+        'a[href*="/gongsi/"]',
+      ]);
+      var salary =
+        firstText(['.salary', '.job-salary', '.info-primary .salary', '.job-primary .salary']) || '';
       var jd = text('.job-sec-text') || text('.job-detail-section') || text('.detail-content');
       if (!jd) jd = document.body.innerText.slice(0, 12000);
 

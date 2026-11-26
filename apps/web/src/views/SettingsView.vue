@@ -157,7 +157,7 @@ async function runNightlyNow(): Promise<void> {
 }
 
 /** 浏览器书签脚本。 */
-const IMPORT_BOOKMARKLET = `javascript:(()=>{const g=s=>{const e=document.querySelector(s);return e&&e.innerText?e.innerText:''};const t=(g('h1')||document.title||'').replace(/\\s+/g,' ').trim();const c=(g('.company-info .name')||g('.company-name')||g('.company-info')||'').replace(/\\s+/g,' ').trim();const s=(g('.salary')||g('.job-salary')||g('.info-primary .salary')||'').replace(/\\s+/g,' ').trim();const jd=g('.job-sec-text')||g('.job-detail-section')||g('.detail-content')||document.body.innerText;const txt='【标题】'+t+'\\n【公司】'+c+'\\n【薪资】'+s+'\\n【JD】\\n'+jd.slice(0,12000);window.open('http://127.0.0.1:8788/import?text='+encodeURIComponent(txt),'_blank')})()`;
+const IMPORT_BOOKMARKLET = `javascript:(()=>{const g=s=>{const e=document.querySelector(s);return e&&e.innerText?e.innerText:''};const f=arr=>{for(const s of arr){const v=g(s);if(v)return v}return ''};const t=(g('h1')||document.title||'').replace(/\\s+/g,' ').trim();const c=f(['.sider-company .company-name','.company-info .company-name','.company-info .name','.job-company','.company-name','a[href*="/gongsi/"]']).replace(/\\s+/g,' ').trim();const s=f(['.salary','.job-salary','.info-primary .salary','.job-primary .salary']).replace(/\\s+/g,' ').trim();const jd=g('.job-sec-text')||g('.job-detail-section')||g('.detail-content')||document.body.innerText;const txt='【标题】'+t+'\\n【公司】'+c+'\\n【薪资】'+s+'\\n【JD】\\n'+jd.slice(0,12000);window.open('http://127.0.0.1:8788/import?text='+encodeURIComponent(txt),'_blank')})()`;
 
 const COPY_BOOKMARKLET = `javascript:(async()=>{try{await navigator.clipboard.writeText(document.body.innerText);alert('已复制整页文字，去 Gap Radar 粘贴')}catch(e){prompt('复制失败，手动复制：',document.body.innerText)}})()`;
 

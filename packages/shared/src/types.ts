@@ -266,6 +266,23 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** HR 聊天记录（一条消息）。 */
+export interface ChatMessage {
+  id: number;
+  jobId: number;
+  role: 'hr' | 'me';
+  content: string;
+  createdAt: string;
+}
+
+/** AI 对整段聊天的分析。 */
+export interface ChatAnalysis {
+  summary: string;
+  signals: string[];
+  nextActions: string[];
+  suggestedReply: string;
+}
+
 /** HR 聊天回复建议。 */
 export interface ChatReplyOption {
   tone: string;

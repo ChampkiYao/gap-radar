@@ -43,7 +43,7 @@ export const TIER_THRESHOLDS = {
 } as const;
 
 /** prompt 版本号：改 prompt 时必须 +1，它参与缓存 key，旧缓存自动失效。 */
-export const PROMPT_VERSION = 'v2';
+export const PROMPT_VERSION = 'v3';
 
 /**
  * 常见技能的学习成本表：1=一周内，2=一个月，3=几个月体系化。
