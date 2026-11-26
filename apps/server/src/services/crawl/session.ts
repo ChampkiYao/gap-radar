@@ -38,6 +38,12 @@ interface CdpTarget {
 }
 
 const LOGIN_URL = 'https://www.zhipin.com/web/user/?ka=header-login';
+const HOME_URL = 'https://www.zhipin.com/web/geek/job';
+
+/** 当前页是不是登录页（用来识别「cookie 还在但会话已失效」）。 */
+function isLoginUrl(url: string): boolean {
+  return /\/web\/user|\/login/i.test(url);
+}
 
 /** 从 profile 的 cookie 库读登录态（浏览器关闭时用）。 */
 function readAuthCookiesFromDb(): boolean {
@@ -141,17 +147,19 @@ export async function getLoginStatus(): Promise<LoginStatus> {
   // 实时 cookie 读不到（Chrome 刚启动 / Network 域未就绪）时，回退读 profile，
   // 否则「浏览器开着」会被误判成未登录。
   const liveLoggedIn = hasAuthCookie(cookies);
+  const pageLogin = page !== undefined && isLoginUrl(page.url ?? '');
 
   return {
     browserOpen: true,
-    loggedIn: liveLoggedIn || readAuthCookiesFromDb(),
+    // 页面停在登录页 = 会话已失效：cookie 还在也不能算登录
+    loggedIn: !pageLogin && (liveLoggedIn || readAuthCookiesFromDb()),
     finalUrl: page?.url ?? null,
     profileDir: browserProfileDir(),
     browser: resolveBrowser().name,
   };
 }
 
-/** 打开登录窗口；已有 BOSS 页面时复用。 */
+/** 打开登录窗口；已登录则直接打开 BOSS 岗位页（避免误以为要登录）。 */
 export async function openLoginPage(): Promise<LoginStatus> {
   // 先清掉「没有调试口」的旧窗口（比如上一版用普通 Chrome 开的），否则 profile 被占
   if (!(await probeDebug())) {
@@ -160,6 +168,7 @@ export async function openLoginPage(): Promise<LoginStatus> {
   }
 
   const client = await getBrowserClient();
+  const status = await getLoginStatus();
 
   const existing = (await listTargets()).find(
     (target) => target.type === 'page' && (target.url ?? '').startsWith('https://www.zhipin.com'),
@@ -167,11 +176,15 @@ export async function openLoginPage(): Promise<LoginStatus> {
 
   if (existing) {
     await client.send('Target.activateTarget', { targetId: existing.id });
+    // 已经停在登录页但实际已登录：导航回岗位页
+    if (status.loggedIn && isLoginUrl(existing.url ?? '')) {
+      await client.send('Page.navigate', { url: HOME_URL });
+    }
   } else {
-    await client.send('Target.createTarget', { url: LOGIN_URL });
+    await client.send('Target.createTarget', { url: status.loggedIn ? HOME_URL : LOGIN_URL });
   }
 
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await new Promise((resolve) => setTimeout(resolve, 2000));
   return getLoginStatus();
 }
 
