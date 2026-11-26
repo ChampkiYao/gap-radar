@@ -266,6 +266,17 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** HR 聊天回复建议。 */
+export interface ChatReplyOption {
+  tone: string;
+  text: string;
+}
+
+export interface ChatReplyResult {
+  replies: ChatReplyOption[];
+  tips: string[];
+}
+
 /** 夜间省钱任务配置（低谷时段批量跑 LLM）。 */
 export interface NightlySettings {
   enabled: boolean;

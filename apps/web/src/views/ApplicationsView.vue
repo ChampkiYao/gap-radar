@@ -14,6 +14,7 @@ import type {
   ApplicationStats,
   ApplicationStatus,
   ApplicationTier,
+  ChatReplyResult,
   TargetCompany,
 } from '@gap/shared';
 import {
@@ -27,6 +28,7 @@ import {
   fetchTargetCompanies,
   removeTargetCompany,
 } from '@/api/targets';
+import { generateChatReply } from '@/api/chat';
 
 const TIER_META: Array<{ value: ApplicationTier; label: string }> = [
   { value: 'recon', label: '侦察' },
@@ -53,6 +55,45 @@ const filter = ref<'' | ApplicationStatus>('');
 const targets = ref<TargetCompany[]>([]);
 const newTarget = ref('');
 const targetSaving = ref(false);
+
+/** HR 话术建议。 */
+const chatVisible = ref(false);
+const chatJob = ref<Application | null>(null);
+const chatMessage = ref('');
+const chatLoading = ref(false);
+const chatResult = ref<ChatReplyResult | null>(null);
+
+function openChat(row: Application): void {
+  chatJob.value = row;
+  chatMessage.value = '';
+  chatResult.value = null;
+  chatVisible.value = true;
+}
+
+async function generateReply(): Promise<void> {
+  if (chatMessage.value.trim().length === 0) {
+    ElMessage.warning('先把 HR 的消息粘进来');
+    return;
+  }
+
+  chatLoading.value = true;
+  try {
+    chatResult.value = await generateChatReply(chatMessage.value, chatJob.value?.jobId ?? null);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    chatLoading.value = false;
+  }
+}
+
+async function copyReply(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制');
+  } catch {
+    ElMessage.warning('复制失败，请手动选中');
+  }
+}
 
 const tierCounts = computed(() => {
   const counts: Record<ApplicationTier, number> = { recon: 0, trial: 0, formal: 0 };
@@ -405,8 +446,9 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="70" align="center">
+        <el-table-column label="操作" width="120" align="center">
           <template #default="{ row }: { row: Application }">
+            <el-button link type="primary" @click="openChat(row)">话术</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -414,6 +456,49 @@ onMounted(async () => {
 
       <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
     </el-card>
+
+    <el-dialog v-model="chatVisible" title="HR 话术建议" width="760px">
+      <div class="muted small chat-job">
+        {{ chatJob?.job.title }} · {{ chatJob?.job.company }} ·
+        {{ chatJob?.job.salaryText || '薪资未标' }}
+      </div>
+
+      <el-input
+        v-model="chatMessage"
+        type="textarea"
+        :rows="5"
+        placeholder="把 HR 刚发的消息粘进来，例如：『你好，看你的经历挺匹配的，期望薪资多少？方便什么时候面试？』"
+      />
+      <div class="chat-actions">
+        <el-button type="primary" :loading="chatLoading" @click="generateReply">
+          生成 3 条回复
+        </el-button>
+        <span class="muted small">不自动发送，复制后自己发</span>
+      </div>
+
+      <template v-if="chatResult">
+        <div v-for="item in chatResult.replies" :key="item.tone" class="chat-reply">
+          <div class="chat-reply-head">
+            <el-tag size="small" effect="plain">{{ item.tone }}</el-tag>
+            <el-button text type="primary" size="small" @click="copyReply(item.text)">复制</el-button>
+          </div>
+          <div class="chat-reply-text">{{ item.text }}</div>
+        </div>
+
+        <el-alert
+          v-if="chatResult.tips.length > 0"
+          type="info"
+          :closable="false"
+          show-icon
+          title="发之前注意"
+          class="chat-tips"
+        >
+          <ul class="chat-tip-list">
+            <li v-for="tip in chatResult.tips" :key="tip">{{ tip }}</li>
+          </ul>
+        </el-alert>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -473,6 +558,45 @@ onMounted(async () => {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.chat-job {
+  margin-bottom: 8px;
+}
+
+.chat-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.chat-reply {
+  padding: 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+
+.chat-reply-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.chat-reply-text {
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.chat-tips {
+  margin-top: 10px;
+}
+
+.chat-tip-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
 }
 
 .due-item {
