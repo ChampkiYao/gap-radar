@@ -17,6 +17,7 @@ import type {
   ChatAnalysis,
   ChatMessage,
   ChatReplyResult,
+  InterviewGuide,
   TargetCompany,
 } from '@gap/shared';
 import {
@@ -37,6 +38,8 @@ import {
   fetchChatMessages,
   generateChatReply,
 } from '@/api/chat';
+import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
+import { fetchResumes } from '@/api/resumes';
 
 const TIER_META: Array<{ value: ApplicationTier; label: string }> = [
   { value: 'recon', label: '侦察' },
@@ -63,6 +66,53 @@ const filter = ref<'' | ApplicationStatus>('');
 const targets = ref<TargetCompany[]>([]);
 const newTarget = ref('');
 const targetSaving = ref(false);
+
+/** 面试宝典：先读已有记录（不花钱），没有或想更新时才生成。 */
+const guideVisible = ref(false);
+const guideLoading = ref(false);
+const guide = ref<InterviewGuide | null>(null);
+const guideJob = ref<Application | null>(null);
+const guideResumeId = ref('');
+
+async function openGuide(row: Application): Promise<void> {
+  guideJob.value = row;
+  guide.value = null;
+  guideVisible.value = true;
+  guideLoading.value = true;
+
+  try {
+    const resumes = await fetchResumes();
+    const active = resumes.find((item) => item.isActive) ?? resumes[0];
+    if (!active) {
+      ElMessage.warning('先去「简历」页填一份，再生成面试宝典');
+      guideVisible.value = false;
+      return;
+    }
+
+    guideResumeId.value = active.id;
+    try {
+      guide.value = await fetchInterviewGuide(row.jobId, active.id);
+    } catch {
+      guide.value = null;
+    }
+  } finally {
+    guideLoading.value = false;
+  }
+}
+
+async function runGuide(): Promise<void> {
+  if (!guideJob.value || guideResumeId.value.length === 0) return;
+
+  guideLoading.value = true;
+  try {
+    guide.value = await generateInterviewGuide(guideJob.value.jobId, guideResumeId.value);
+    ElMessage.success('面试宝典已生成');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    guideLoading.value = false;
+  }
+}
 
 /** HR 话术建议与聊天记录。 */
 const chatVisible = ref(false);
@@ -521,9 +571,10 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="120" align="center">
+        <el-table-column label="操作" width="170" align="center">
           <template #default="{ row }: { row: Application }">
             <el-button link type="primary" @click="openChat(row)">话术</el-button>
+            <el-button link type="primary" @click="openGuide(row)">宝典</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -531,6 +582,80 @@ onMounted(async () => {
 
       <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
     </el-card>
+
+    <el-dialog v-model="guideVisible" title="面试宝典" width="820px">
+      <div class="muted small chat-job">
+        {{ guideJob?.job.title }} · {{ guideJob?.job.company }} ·
+        {{ guideJob?.job.salaryText || '薪资未标' }}
+      </div>
+
+      <div v-loading="guideLoading">
+        <template v-if="guide">
+          <div class="muted small guide-time">
+            生成于 {{ new Date(guide.createdAt).toLocaleString('zh-CN', { hour12: false }) }} ·
+            已有记录不会重复花钱，只有点「重新生成」才会调用模型
+          </div>
+
+          <el-alert :title="guide.jobSummary" type="info" :closable="false" show-icon class="chat-job" />
+
+          <div v-if="guide.resumeTips.length > 0" class="advice-section">
+            <div class="section-label">这份简历投该岗位，建议这样改</div>
+            <ul class="qa-outline">
+              <li v-for="item in guide.resumeTips" :key="item">{{ item }}</li>
+            </ul>
+          </div>
+
+          <div class="advice-section">
+            <div class="section-label">押题</div>
+            <div v-for="(item, index) in guide.likelyQuestions" :key="item.question" class="qa">
+              <div class="qa-question">{{ index + 1 }}. {{ item.question }}</div>
+              <ul class="qa-outline">
+                <li v-for="point in item.outline" :key="point">{{ point }}</li>
+              </ul>
+              <div v-if="item.resumeHook" class="qa-hook">可引用：{{ item.resumeHook }}</div>
+            </div>
+          </div>
+
+          <div class="advice-section">
+            <div class="section-label">技术深挖</div>
+            <div v-for="item in guide.techQuestions" :key="item.question" class="qa">
+              <div class="qa-question">{{ item.question }}</div>
+              <ul class="qa-outline">
+                <li v-for="point in item.answerPoints" :key="point">{{ point }}</li>
+              </ul>
+            </div>
+          </div>
+
+          <el-row :gutter="16">
+            <el-col :span="12">
+              <div class="advice-section">
+                <div class="section-label">可以反问的</div>
+                <ul class="qa-outline">
+                  <li v-for="item in guide.questionsToAsk" :key="item">{{ item }}</li>
+                </ul>
+              </div>
+            </el-col>
+            <el-col :span="12">
+              <div class="advice-section">
+                <div class="section-label">红旗提醒</div>
+                <ul class="qa-outline warn">
+                  <li v-for="item in guide.redFlags" :key="item">{{ item }}</li>
+                </ul>
+              </div>
+            </el-col>
+          </el-row>
+        </template>
+
+        <el-empty v-else description="这个岗位还没有宝典，点下面生成" :image-size="70" />
+      </div>
+
+      <template #footer>
+        <el-button @click="guideVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="guideLoading" @click="runGuide">
+          {{ guide ? '重新生成' : '生成宝典' }}
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="chatVisible" title="HR 聊天与话术" width="820px">
       <div class="muted small chat-job">
@@ -783,6 +908,43 @@ onMounted(async () => {
 .analysis-line {
   margin-bottom: 6px;
   line-height: 1.6;
+}
+
+.guide-time {
+  margin-bottom: 8px;
+}
+
+.advice-section {
+  margin-top: 12px;
+}
+
+.section-label {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.qa {
+  margin-bottom: 10px;
+}
+
+.qa-question {
+  font-weight: 500;
+}
+
+.qa-outline {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  line-height: 1.6;
+}
+
+.qa-outline.warn {
+  color: var(--el-color-danger);
+}
+
+.qa-hook {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--el-color-primary);
 }
 
 .due-item {
