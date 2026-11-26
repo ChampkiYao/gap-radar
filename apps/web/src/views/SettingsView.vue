@@ -156,6 +156,20 @@ async function runNightlyNow(): Promise<void> {
   }
 }
 
+/** 浏览器书签脚本。 */
+const IMPORT_BOOKMARKLET = `javascript:(()=>{const g=s=>{const e=document.querySelector(s);return e&&e.innerText?e.innerText:''};const t=(g('h1')||document.title||'').replace(/\\s+/g,' ').trim();const c=(g('.company-info .name')||g('.company-name')||g('.company-info')||'').replace(/\\s+/g,' ').trim();const s=(g('.salary')||g('.job-salary')||g('.info-primary .salary')||'').replace(/\\s+/g,' ').trim();const jd=g('.job-sec-text')||g('.job-detail-section')||g('.detail-content')||document.body.innerText;const txt='【标题】'+t+'\\n【公司】'+c+'\\n【薪资】'+s+'\\n【JD】\\n'+jd.slice(0,12000);window.open('http://127.0.0.1:8788/import?text='+encodeURIComponent(txt),'_blank')})()`;
+
+const COPY_BOOKMARKLET = `javascript:(async()=>{try{await navigator.clipboard.writeText(document.body.innerText);alert('已复制整页文字，去 Gap Radar 粘贴')}catch(e){prompt('复制失败，手动复制：',document.body.innerText)}})()`;
+
+async function copyBookmarklet(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制脚本');
+  } catch {
+    ElMessage.warning('复制失败，请手动选中');
+  }
+}
+
 /** 招呼语偏好。 */
 const greeting = ref('');
 const savingGreeting = ref(false);
@@ -641,6 +655,35 @@ async function runTest(): Promise<void> {
         <el-card shadow="never">
           <template #header>
             <div class="card-head">
+              <span>浏览器书签（BOSS 页面一键带过来）</span>
+              <span class="muted small">书签栏新建两个书签，网址分别粘贴下面的脚本</span>
+            </div>
+          </template>
+
+          <div class="bookmarklet-row">
+            <div class="bookmarklet-label">① 导入岗位（BOSS 岗位页）</div>
+            <pre class="bookmarklet">{{ IMPORT_BOOKMARKLET }}</pre>
+            <el-button size="small" @click="copyBookmarklet(IMPORT_BOOKMARKLET)">复制脚本</el-button>
+          </div>
+
+          <div class="bookmarklet-row">
+            <div class="bookmarklet-label">② 复制整页文字（HR 聊天页 / 无法选中的页面）</div>
+            <pre class="bookmarklet">{{ COPY_BOOKMARKLET }}</pre>
+            <el-button size="small" @click="copyBookmarklet(COPY_BOOKMARKLET)">复制脚本</el-button>
+          </div>
+
+          <div class="muted small">
+            装法：书签栏右键 → 添加网页/新建书签 → 名称随意 → 网址粘贴脚本全文。之后在 BOSS 页面点一下即可。
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="16" class="second-row">
+      <el-col :span="24">
+        <el-card shadow="never">
+          <template #header>
+            <div class="card-head">
               <span>求职方向</span>
               <span class="muted small">缺口报告、整理、薪资、简历改写都会默认按它过滤</span>
             </div>
@@ -679,6 +722,28 @@ async function runTest(): Promise<void> {
   justify-content: space-between;
   align-items: baseline;
   gap: 10px;
+}
+
+.bookmarklet-row {
+  margin-bottom: 12px;
+}
+
+.bookmarklet-label {
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.bookmarklet {
+  margin: 0 0 6px;
+  padding: 8px;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 11px;
+  line-height: 1.5;
+  background: var(--el-fill-color-lighter);
+  border-radius: 4px;
 }
 
 .row-actions {

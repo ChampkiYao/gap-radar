@@ -61,6 +61,13 @@ const routes: RouteRecordRaw[] = [
     meta: { title: item.title, hint: item.hint },
   })),
   { path: '/:pathMatch(.*)*', redirect: '/jobs' },
+  // 书签脚本落点：不在导航里，直接访问 /import?text=...
+  {
+    path: '/import',
+    name: 'import',
+    component: () => import('@/views/ImportView.vue'),
+    meta: { title: '快速导入' },
+  },
 ];
 
 export const router = createRouter({
