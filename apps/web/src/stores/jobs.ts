@@ -19,6 +19,7 @@ interface QueryState {
   salaryMin: number | undefined;
   salaryMax: number | undefined;
   onlyUnmatched: boolean;
+  applyInProgress: boolean;
   /** 回收站：只看已归档岗位。 */
   archived: boolean;
   sort: 'salary_desc' | 'fetched_desc' | 'score_desc';
@@ -36,6 +37,7 @@ function defaultQuery(): QueryState {
     salaryMin: undefined,
     salaryMax: undefined,
     onlyUnmatched: false,
+    applyInProgress: false,
     archived: false,
     sort: 'fetched_desc',
     page: 1,
@@ -70,6 +72,7 @@ export const useJobsStore = defineStore('jobs', () => {
         salaryMin: query.salaryMin,
         salaryMax: query.salaryMax,
         onlyUnmatched: query.onlyUnmatched,
+        applyInProgress: query.applyInProgress,
         archived: query.archived,
         page: query.page,
         pageSize: query.pageSize,

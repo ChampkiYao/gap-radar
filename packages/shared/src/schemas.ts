@@ -90,6 +90,11 @@ export const jobQuerySchema = z.object({
     .transform((v) => v === 'true'),
   /** 来源筛选：不传表示全部。 */
   source: z.enum(['boss', 'manual']).optional(),
+  /** 只看投递中（已投/已读/面试/Offer）。 */
+  applyInProgress: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   /** 业务标签筛选：逗号分隔，多个标签按「任一」匹配。 */
   tags: z
     .string()

@@ -435,6 +435,9 @@ async function saveManual(): Promise<void> {
           <span class="unit">K</span>
         </div>
         <el-checkbox v-model="store.query.onlyUnmatched">仅未匹配</el-checkbox>
+        <el-checkbox v-model="store.query.applyInProgress" @change="store.applyFilters()">
+          投递中
+        </el-checkbox>
         <el-select v-model="store.query.sort" class="w-140">
           <el-option label="最新抓取" value="fetched_desc" />
           <el-option label="薪资最高" value="salary_desc" />

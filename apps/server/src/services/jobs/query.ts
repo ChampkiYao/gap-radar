@@ -45,6 +45,14 @@ function buildWhere(query: JobQuery): WhereParts {
     conditions.push('j.source = @source');
     params['source'] = query.source;
   }
+  if (query.applyInProgress) {
+    conditions.push(
+      `exists (
+         select 1 from applications a
+         where a.job_id = j.id and a.status in ('todo','applied','read','interview','offer')
+       )`,
+    );
+  }
   const selectedAreas = query.areas ?? [];
   if (selectedAreas.length > 0) {
     const placeholders = selectedAreas.map((_area, index) => `@area${index}`);
