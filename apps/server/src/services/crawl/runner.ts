@@ -282,6 +282,14 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
         return;
       }
 
+      // 每页开始前复核登录：中途被顶掉时立刻停，不假装抓到「0 个岗位 = 完成」
+      const live = await getLoginStatus();
+      if (!live.loggedIn) {
+        setStatus(db, taskId, 'blocked', '登录状态已失效：抓取过程中被顶掉，请重新扫码登录后「续爬」');
+        addLog(db, taskId, 'error', '登录状态已失效：BOSS 同账号单会话，可能在别处登录把这里顶掉了');
+        return;
+      }
+
       addLog(db, taskId, 'info', `第 ${pageNo} 页：调接口拿职位列表…`);
       const jobs = await fetchSearchPageApi(bossSession, {
         keyword: task.keyword,
@@ -293,7 +301,18 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
       saveProgress(pageNo, 0, jobs.length);
 
       if (jobs.length === 0) {
-        addLog(db, taskId, 'warn', `第 ${pageNo} 页没有职位，可能已到末页或需要登录`);
+        if (fetched === 0) {
+          setStatus(
+            db,
+            taskId,
+            'blocked',
+            '没有抓到任何岗位：登录可能已失效（cookie 还在但会话被顶掉），或筛选条件过窄。请重新扫码后「续爬」',
+          );
+          addLog(db, taskId, 'error', `第 ${pageNo} 页返回 0 条；本次累计 0 条，已按登录失效处理`);
+          return;
+        }
+
+        addLog(db, taskId, 'warn', `第 ${pageNo} 页没有职位，可能已到末页`);
         pagesDone = pageNo;
         saveProgress(pageNo, 0, 0);
         break;
@@ -327,12 +346,13 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
           if (result === 'inserted') inserted += 1;
         } catch (error) {
           failed += 1;
-          addLog(
-            db,
-            taskId,
-            'error',
-            `「${job.title}」抓取失败：${error instanceof Error ? error.message : String(error)}`,
-          );
+          const message = error instanceof Error ? error.message : String(error);
+          addLog(db, taskId, 'error', `「${job.title}」抓取失败：${message}`);
+
+          // 一条都没抓到时，连续失败大概率是登录失效：不要跑完再报「完成」
+          if (fetched === 0 && failed >= 5) {
+            throw new CrawlBlockedError('连续 5 个岗位抓取失败：登录可能已失效，请重新扫码后「续爬」');
+          }
         }
 
         saveProgress(pageNo, index + 1, jobs.length);
@@ -347,6 +367,17 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
       }
     }
 
+    if (fetched === 0) {
+      setStatus(
+        db,
+        taskId,
+        'blocked',
+        '任务结束但没有抓到任何岗位：登录可能已失效，请重新扫码后「续爬」',
+      );
+      addLog(db, taskId, 'error', '任务结束但抓取数为 0，已按登录失效/风控处理，不标记完成');
+      return;
+    }
+
     setStatus(db, taskId, 'done');
     addLog(db, taskId, 'info', `任务完成：${fetched} 条抓取，${inserted} 条新增，${failed} 条失败`);
   } catch (error) {
@@ -355,7 +386,9 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
       addLog(db, taskId, 'error', `已停止：${error.message}`);
     } else {
       const message = error instanceof Error ? error.message : String(error);
-      setStatus(db, taskId, 'failed', message);
+      // 登录/风控类错误都按「需人工」处理，允许重新扫码后续爬
+      const needHuman = /登录|401|403|安全校验|code 37|风控/.test(message);
+      setStatus(db, taskId, needHuman ? 'blocked' : 'failed', message);
       addLog(db, taskId, 'error', `任务失败：${message}`);
     }
   }

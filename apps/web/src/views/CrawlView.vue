@@ -638,6 +638,9 @@ function filterSummary(filters: CrawlFilters): string {
 
           <div class="actions">
             <el-button v-if="task.status === 'running'" @click="pause">暂停</el-button>
+            <el-button v-if="task.status === 'blocked'" type="primary" @click="openQrLogin">
+              扫码登录
+            </el-button>
             <el-button
               v-if="task.status === 'paused' || task.status === 'blocked' || task.status === 'waiting_login'"
               type="primary"
