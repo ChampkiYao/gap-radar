@@ -255,3 +255,15 @@ CREATE TABLE IF NOT EXISTS resume_reviews (
   payload_json TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- 档案材料库（文件存 data/uploads）
+CREATE TABLE IF NOT EXISTS materials (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,
+  title      TEXT NOT NULL DEFAULT '',
+  file_name  TEXT NOT NULL DEFAULT '',
+  mime       TEXT NOT NULL DEFAULT '',
+  size       INTEGER NOT NULL DEFAULT 0,
+  note       TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);

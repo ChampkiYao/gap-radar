@@ -266,6 +266,21 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** 档案材料（作品集/证书/推荐信等附件）。 */
+export type MaterialKind = 'portfolio' | 'certificate' | 'recommendation' | 'other';
+
+export interface Material {
+  id: number;
+  kind: MaterialKind;
+  title: string;
+  fileName: string;
+  mime: string;
+  size: number;
+  note: string;
+  createdAt: string;
+  url: string;
+}
+
 /** 简历审稿（独立 AI 挑毛病 + 改写稿）。 */
 export interface ResumeReviewIssue {
   severity: 'high' | 'medium' | 'low';

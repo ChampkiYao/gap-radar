@@ -7,7 +7,7 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { AnalysisDetail, Resume, ResumeAdvice, ResumeDraft } from '@gap/shared';
+import type { AnalysisDetail, Material, MaterialKind, Resume, ResumeAdvice, ResumeDraft } from '@gap/shared';
 import {
   activateResume,
   createResume,
@@ -18,6 +18,7 @@ import {
 } from '@/api/resumes';
 import { fetchAnalyses } from '@/api/analyses';
 import { fetchResumeAdvice, generateResumeAdvice } from '@/api/resume-advice';
+import { deleteMaterial, fetchMaterials, uploadMaterial } from '@/api/materials';
 
 interface EditableProject {
   name: string;
@@ -57,6 +58,81 @@ const loading = ref(false);
 const saving = ref(false);
 const uploading = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+
+/** 材料库（作品/证书/推荐信）。 */
+const materials = ref<Material[]>([]);
+const materialInput = ref<HTMLInputElement | null>(null);
+const materialKind = ref<MaterialKind>('portfolio');
+const materialTitle = ref('');
+const materialUploading = ref(false);
+
+const MATERIAL_LABELS: Record<MaterialKind, string> = {
+  portfolio: '作品集',
+  certificate: '证书',
+  recommendation: '推荐信',
+  other: '其他',
+};
+
+async function loadMaterials(): Promise<void> {
+  try {
+    materials.value = await fetchMaterials();
+  } catch {
+    materials.value = [];
+  }
+}
+
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(result.includes(',') ? result.slice(result.indexOf(',') + 1) : '');
+    };
+    reader.onerror = () => reject(new Error('读取文件失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function onMaterialChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  materialUploading.value = true;
+  try {
+    const dataBase64 = await readBase64(file);
+    await uploadMaterial({
+      kind: materialKind.value,
+      title: materialTitle.value.trim(),
+      fileName: file.name,
+      mime: file.type || 'application/octet-stream',
+      note: '',
+      dataBase64,
+    });
+    materialTitle.value = '';
+    input.value = '';
+    await loadMaterials();
+    ElMessage.success('已上传');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '上传失败');
+  } finally {
+    materialUploading.value = false;
+  }
+}
+
+async function removeMaterial(item: Material): Promise<void> {
+  try {
+    await deleteMaterial(item.id);
+    await loadMaterials();
+    ElMessage.success('已删除');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
+
+function sizeText(size: number): string {
+  return size > 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(size / 1024)} KB`;
+}
 
 /** AI 优化建议。 */
 const adviceVisible = ref(false);
@@ -310,7 +386,10 @@ async function activate(): Promise<void> {
   }
 }
 
-onMounted(load);
+onMounted(async () => {
+  await load();
+  await loadMaterials();
+});
 
 /** 打开建议弹窗：先读上次结果，没有就等用户点生成。 */
 async function openAdvice(): Promise<void> {
@@ -530,6 +609,47 @@ async function runAdvice(): Promise<void> {
         </el-card>
       </el-col>
     </el-row>
+
+    <el-card shadow="never" class="materials-card">
+      <template #header>
+        <div class="editor-header">
+          <span>材料库（作品集 / 证书 / 推荐信）</span>
+          <span class="muted small">单个文件 ≤ 5MB，存本地 data/uploads</span>
+        </div>
+      </template>
+
+      <div class="material-upload">
+        <el-select v-model="materialKind" style="width: 110px">
+          <el-option
+            v-for="(label, kind) in MATERIAL_LABELS"
+            :key="kind"
+            :label="label"
+            :value="kind"
+          />
+        </el-select>
+        <el-input v-model="materialTitle" placeholder="标题（可选）" style="width: 200px" />
+        <el-button type="primary" :loading="materialUploading" @click="materialInput?.click()">
+          上传文件
+        </el-button>
+        <input ref="materialInput" type="file" hidden @change="onMaterialChange" />
+      </div>
+
+      <div v-for="item in materials" :key="item.id" class="material-item">
+        <el-tag size="small" effect="plain">{{ MATERIAL_LABELS[item.kind] }}</el-tag>
+        <a :href="item.url" target="_blank" class="material-title">
+          {{ item.title || item.fileName }}
+        </a>
+        <span class="muted small">
+          {{ sizeText(item.size) }} · {{ new Date(item.createdAt).toLocaleDateString('zh-CN') }}
+        </span>
+        <el-button link type="danger" size="small" @click="removeMaterial(item)">删除</el-button>
+      </div>
+
+      <div v-if="materials.length === 0" class="muted small">
+        还没有材料。把作品集、证书扫描件、推荐信传上来，面试前不用到处找。
+      </div>
+    </el-card>
+
     <el-dialog v-model="adviceVisible" title="简历优化建议" width="760px">
       <div v-if="adviceLoading" class="advice-loading">正在分析（约 5-15 秒）…</div>
 
@@ -722,6 +842,32 @@ async function runAdvice(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.materials-card {
+  margin-top: 12px;
+}
+
+.material-upload {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.material-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.material-title {
+  flex: 1;
+  color: var(--el-color-primary);
+  text-decoration: none;
+  word-break: break-all;
 }
 
 .project-card {
