@@ -6,7 +6,7 @@
  */
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { InterviewNote } from '@gap/shared';
+import type { InterviewNote, StarStory } from '@gap/shared';
 import {
   createInterviewNote,
   deleteInterviewNote,
@@ -15,11 +15,104 @@ import {
   updateInterviewNote,
 } from '@/api/interviews';
 import type { PracticeItem } from '@/api/interviews';
+import {
+  createStarStory,
+  deleteStarStory,
+  fetchStarStories,
+  updateStarStory,
+} from '@/api/star';
 
 const items = ref<InterviewNote[]>([]);
 const loading = ref(false);
 const saving = ref(false);
 const practice = ref<PracticeItem[]>([]);
+
+/** STAR 案例库。 */
+const stories = ref<StarStory[]>([]);
+const storyVisible = ref(false);
+const storySaving = ref(false);
+const editingStoryId = ref<number | null>(null);
+const storyForm = reactive({
+  title: '',
+  situation: '',
+  task: '',
+  action: '',
+  result: '',
+  tagsText: '',
+});
+
+function openStory(story?: StarStory): void {
+  editingStoryId.value = story?.id ?? null;
+  storyForm.title = story?.title ?? '';
+  storyForm.situation = story?.situation ?? '';
+  storyForm.task = story?.task ?? '';
+  storyForm.action = story?.action ?? '';
+  storyForm.result = story?.result ?? '';
+  storyForm.tagsText = story?.tags.join('、') ?? '';
+  storyVisible.value = true;
+}
+
+async function saveStory(): Promise<void> {
+  if (storyForm.title.trim().length === 0) {
+    ElMessage.warning('先给案例起个名字');
+    return;
+  }
+
+  const payload = {
+    title: storyForm.title.trim(),
+    situation: storyForm.situation.trim(),
+    task: storyForm.task.trim(),
+    action: storyForm.action.trim(),
+    result: storyForm.result.trim(),
+    tags: storyForm.tagsText
+      .split(/[、,，\s]+/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0),
+  };
+
+  storySaving.value = true;
+  try {
+    if (editingStoryId.value) {
+      await updateStarStory(editingStoryId.value, payload);
+    } else {
+      await createStarStory(payload);
+    }
+    storyVisible.value = false;
+    await loadStories();
+    ElMessage.success('已保存');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    storySaving.value = false;
+  }
+}
+
+async function removeStory(story: StarStory): Promise<void> {
+  try {
+    await ElMessageBox.confirm(`删除案例「${story.title}」？`, '删除案例', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    });
+  } catch {
+    return;
+  }
+
+  try {
+    await deleteStarStory(story.id);
+    await loadStories();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
+
+async function loadStories(): Promise<void> {
+  try {
+    stories.value = await fetchStarStories();
+  } catch {
+    stories.value = [];
+  }
+}
 
 const dialogVisible = ref(false);
 const editingId = ref<number | null>(null);
@@ -67,7 +160,11 @@ function openEdit(row: InterviewNote): void {
 async function load(): Promise<void> {
   loading.value = true;
   try {
-    const [notes, practiceItems] = await Promise.all([fetchInterviewNotes(), fetchPracticeList()]);
+    const [notes, practiceItems] = await Promise.all([
+      fetchInterviewNotes(),
+      fetchPracticeList(),
+      loadStories(),
+    ]);
     items.value = notes;
     practice.value = practiceItems;
   } catch (error) {
@@ -158,6 +255,36 @@ onMounted(load);
       <span class="muted small">每场面试记一条：问了什么、哪里卡住、结果</span>
       <el-button type="primary" class="add-btn" @click="openCreate">记一场面试</el-button>
     </div>
+
+    <el-card shadow="never" class="star-card">
+      <template #header>
+        <div class="practice-head">
+          <span>STAR 案例库（跨岗位复用）</span>
+          <el-button text type="primary" size="small" @click="openStory()">新增案例</el-button>
+        </div>
+      </template>
+
+      <div v-if="stories.length === 0" class="muted small">
+        把项目经历拆成 STAR：情境 / 任务 / 行动 / 结果。面试时按题调用，不用每次现编。
+      </div>
+
+      <div v-for="story in stories" :key="story.id" class="star-item">
+        <div class="star-head">
+          <b>{{ story.title }}</b>
+          <span>
+            <el-button link type="primary" size="small" @click="openStory(story)">编辑</el-button>
+            <el-button link type="danger" size="small" @click="removeStory(story)">删除</el-button>
+          </span>
+        </div>
+        <div v-if="story.tags.length > 0" class="muted small">{{ story.tags.join(' · ') }}</div>
+        <div class="star-body">
+          <div v-if="story.situation"><b>S</b> {{ story.situation }}</div>
+          <div v-if="story.task"><b>T</b> {{ story.task }}</div>
+          <div v-if="story.action"><b>A</b> {{ story.action }}</div>
+          <div v-if="story.result"><b>R</b> {{ story.result }}</div>
+        </div>
+      </div>
+    </el-card>
 
     <el-card v-if="practice.length > 0" shadow="never" class="practice-card">
       <template #header>
@@ -257,6 +384,33 @@ onMounted(load);
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="storyVisible" :title="editingStoryId ? '编辑案例' : '新增案例'" width="720px">
+      <el-form label-width="70px" label-position="left">
+        <el-form-item label="标题" required>
+          <el-input v-model="storyForm.title" placeholder="例如：把投放后台首屏从 3s 优化到 1s" />
+        </el-form-item>
+        <el-form-item label="S 情境">
+          <el-input v-model="storyForm.situation" type="textarea" :rows="2" placeholder="当时的业务背景/问题" />
+        </el-form-item>
+        <el-form-item label="T 任务">
+          <el-input v-model="storyForm.task" type="textarea" :rows="2" placeholder="你要达成的目标" />
+        </el-form-item>
+        <el-form-item label="A 行动">
+          <el-input v-model="storyForm.action" type="textarea" :rows="4" placeholder="你具体做了什么（技术方案 + 取舍）" />
+        </el-form-item>
+        <el-form-item label="R 结果">
+          <el-input v-model="storyForm.result" type="textarea" :rows="2" placeholder="结果/数据/带来的变化" />
+        </el-form-item>
+        <el-form-item label="标签">
+          <el-input v-model="storyForm.tagsText" placeholder="用、分隔，例如：性能、Vue3、中后台" />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="storyVisible = false">取消</el-button>
+        <el-button type="primary" :loading="storySaving" @click="saveStory">保存</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -283,6 +437,37 @@ onMounted(load);
 
 .practice-card {
   margin-bottom: 12px;
+}
+
+.star-card {
+  margin-bottom: 12px;
+}
+
+.star-item {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.star-item:last-child {
+  border-bottom: none;
+}
+
+.star-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.star-body {
+  margin-top: 4px;
+  line-height: 1.6;
+  font-size: 13px;
+}
+
+.star-body b {
+  display: inline-block;
+  width: 16px;
+  color: var(--el-color-primary);
 }
 
 .practice-head {

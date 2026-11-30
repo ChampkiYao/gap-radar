@@ -260,6 +260,16 @@ function onPasteAutoParse(): void {
   }, 100);
 }
 
+/** 复制一段面试文案。 */
+async function copyInterviewText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制');
+  } catch {
+    ElMessage.warning('复制失败，请手动选中');
+  }
+}
+
 /** 打开面试宝典：用当前启用简历；没有就提示先去简历页。 */
 async function openInterview(): Promise<void> {
   if (!store.detail) return;
@@ -677,6 +687,16 @@ async function saveManual(): Promise<void> {
           class="interview-summary"
         />
 
+        <div v-if="interview.selfIntro" class="advice-section">
+          <div class="section-label">
+            60 秒自我介绍
+            <el-button text type="primary" size="small" @click="copyInterviewText(interview.selfIntro)">
+              复制
+            </el-button>
+          </div>
+          <div class="interview-summary-body">{{ interview.selfIntro }}</div>
+        </div>
+
         <div v-if="interview.resumeTips.length > 0" class="advice-section">
           <div class="section-label">这份简历投该岗位，建议这样改</div>
           <ul class="qa-outline">
@@ -965,6 +985,11 @@ async function saveManual(): Promise<void> {
 
 .interview-summary {
   margin-bottom: 14px;
+}
+
+.interview-summary-body {
+  line-height: 1.7;
+  white-space: pre-wrap;
 }
 
 .advice-section {

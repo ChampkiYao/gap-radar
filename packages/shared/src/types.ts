@@ -266,6 +266,18 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** STAR 案例（可跨岗位复用的面试故事）。 */
+export interface StarStory {
+  id: number;
+  title: string;
+  situation: string;
+  task: string;
+  action: string;
+  result: string;
+  tags: string[];
+  createdAt: string;
+}
+
 /** 按岗位定制的简历材料（摘要 + 要点 + 求职信）。 */
 export interface ResumeVariant {
   id: number;

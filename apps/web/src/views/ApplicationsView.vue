@@ -714,6 +714,14 @@ onMounted(async () => {
 
           <el-alert :title="guide.jobSummary" type="info" :closable="false" show-icon class="chat-job" />
 
+          <div v-if="guide.selfIntro" class="advice-section">
+            <div class="section-label">
+              60 秒自我介绍
+              <el-button text type="primary" size="small" @click="copyReply(guide.selfIntro)">复制</el-button>
+            </div>
+            <div class="kit-text">{{ guide.selfIntro }}</div>
+          </div>
+
           <div v-if="guide.resumeTips.length > 0" class="advice-section">
             <div class="section-label">这份简历投该岗位，建议这样改</div>
             <ul class="qa-outline">

@@ -273,6 +273,8 @@ export const interviewGuideSchema = z.object({
   redFlags: z.array(z.string()).max(6),
   /** 针对这份简历投该岗位的修改建议（不生成新简历，只给措辞建议）。 */
   resumeTips: z.array(z.string()).max(8).default([]),
+  /** 60 秒自我介绍（可直接背）。 */
+  selfIntro: z.string().max(900).default(''),
 });
 
 export type InterviewGuidePayload = z.infer<typeof interviewGuideSchema>;

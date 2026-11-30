@@ -234,3 +234,15 @@ CREATE TABLE IF NOT EXISTS resume_variants (
   created_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_resume_variants_job ON resume_variants (job_id, resume_id, created_at DESC);
+
+-- STAR 案例库
+CREATE TABLE IF NOT EXISTS star_stories (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  title      TEXT NOT NULL,
+  situation  TEXT NOT NULL DEFAULT '',
+  task       TEXT NOT NULL DEFAULT '',
+  action     TEXT NOT NULL DEFAULT '',
+  result     TEXT NOT NULL DEFAULT '',
+  tags_json  TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
