@@ -246,3 +246,12 @@ CREATE TABLE IF NOT EXISTS star_stories (
   tags_json  TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
+
+-- 简历审稿记录（独立 AI 挑毛病 + 改写稿）
+CREATE TABLE IF NOT EXISTS resume_reviews (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id     INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  resume_id  TEXT NOT NULL REFERENCES resume(id) ON DELETE CASCADE,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);

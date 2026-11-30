@@ -19,6 +19,7 @@ import type {
   ChatMessage,
   ChatReplyResult,
   InterviewGuide,
+  ResumeReview,
   ResumeVariant,
   TargetCompany,
 } from '@gap/shared';
@@ -43,6 +44,7 @@ import {
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchResumes } from '@/api/resumes';
 import { fetchAtsReport } from '@/api/resume-ats';
+import { fetchReview, generateReview } from '@/api/resume-review';
 import {
   fetchResumeKit,
   generateResumeKit,
@@ -210,6 +212,37 @@ const kit = ref<ResumeVariant | null>(null);
 const kitJob = ref<Application | null>(null);
 const kitResumeId = ref('');
 
+/** AI 审稿。 */
+const review = ref<ResumeReview | null>(null);
+const reviewLoading = ref(false);
+
+async function loadReview(): Promise<void> {
+  if (!kitJob.value || kitResumeId.value.length === 0) return;
+  try {
+    review.value = await fetchReview(kitJob.value.jobId, kitResumeId.value);
+  } catch {
+    review.value = null;
+  }
+}
+
+async function runReview(): Promise<void> {
+  if (!kitJob.value || kitResumeId.value.length === 0) return;
+
+  reviewLoading.value = true;
+  try {
+    review.value = await generateReview(kitJob.value.jobId, kitResumeId.value);
+    ElMessage.success('审稿完成');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '审稿失败');
+  } finally {
+    reviewLoading.value = false;
+  }
+}
+
+function severityType(severity: ResumeReview['issues'][number]['severity']): 'danger' | 'warning' | 'info' {
+  return severity === 'high' ? 'danger' : severity === 'medium' ? 'warning' : 'info';
+}
+
 async function openKit(row: Application): Promise<void> {
   kitJob.value = row;
   kit.value = null;
@@ -227,6 +260,7 @@ async function openKit(row: Application): Promise<void> {
 
     kitResumeId.value = active.id;
     kit.value = await fetchResumeKit(row.jobId, active.id);
+    await loadReview();
   } catch {
     kit.value = null;
   } finally {
@@ -866,6 +900,57 @@ onMounted(async () => {
             </div>
             <div class="kit-text cover">{{ kit.coverLetter }}</div>
           </div>
+
+          <el-divider />
+
+          <div class="advice-section">
+            <div class="section-label">
+              AI 审稿（另起一个角色挑毛病）
+              <el-button text type="primary" size="small" :loading="reviewLoading" @click="runReview">
+                {{ review ? '重新审稿' : '开始审稿' }}
+              </el-button>
+            </div>
+
+            <template v-if="review">
+              <div class="muted small review-verdict">{{ review.verdict }}</div>
+              <div v-for="(issue, index) in review.issues" :key="index" class="review-issue">
+                <el-tag size="small" :type="severityType(issue.severity)" effect="plain">
+                  {{ issue.severity === 'high' ? '严重' : issue.severity === 'medium' ? '中等' : '轻微' }}
+                </el-tag>
+                <b>{{ issue.where }}</b>
+                <div class="small">{{ issue.problem }}</div>
+                <div class="small fix">改法：{{ issue.fix }}</div>
+              </div>
+
+              <div v-if="review.revisedSummary" class="review-revised">
+                <div class="section-label">
+                  改写稿 · 摘要
+                  <el-button text type="primary" size="small" @click="copyReply(review.revisedSummary)">
+                    复制
+                  </el-button>
+                </div>
+                <div class="kit-text">{{ review.revisedSummary }}</div>
+              </div>
+
+              <div v-if="review.revisedBullets.length > 0" class="review-revised">
+                <div class="section-label">
+                  改写稿 · 要点
+                  <el-button
+                    text
+                    type="primary"
+                    size="small"
+                    @click="copyReply(review.revisedBullets.join('\n'))"
+                  >
+                    复制
+                  </el-button>
+                </div>
+                <ul class="qa-outline">
+                  <li v-for="item in review.revisedBullets" :key="item">{{ item }}</li>
+                </ul>
+              </div>
+            </template>
+            <div v-else class="muted small">还没有审稿记录，点「开始审稿」（一次模型调用）</div>
+          </div>
         </template>
 
         <el-empty v-else description="还没有定制材料，点下面生成（一次模型调用）" :image-size="70" />
@@ -1293,6 +1378,26 @@ onMounted(async () => {
 
 .keyword-tag {
   margin: 0 6px 6px 0;
+}
+
+.review-verdict {
+  margin-bottom: 8px;
+}
+
+.review-issue {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.review-issue .fix {
+  color: var(--el-color-primary);
+}
+
+.review-revised {
+  margin-top: 10px;
+  padding: 8px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
 }
 
 .due-item {

@@ -13,6 +13,7 @@ import { badRequest, notFound } from '../lib/errors';
 import { archiveJobs, archiveStale, restoreJobs, stalePreview } from '../services/jobs/archive';
 import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
+import { generateReview, latestReview } from '../services/resume/review';
 import { atsReportFor } from '../services/resume/ats';
 import {
   generateResumeKit,
@@ -126,6 +127,20 @@ jobsRouter.post('/jobs/manual', (req, res) => {
   if (!parsed.success) throw badRequest('手动岗位字段不合法', parsed.error.issues);
 
   res.status(201).json({ ok: true, data: createManualJob(getDb(), parsed.data) });
+});
+
+/** GET /api/jobs/:id/review?resumeId= —— 最近一次审稿。 */
+jobsRouter.get('/jobs/:id/review', (req, res) => {
+  const resumeId = typeof req.query['resumeId'] === 'string' ? req.query['resumeId'] : '';
+  if (resumeId.length === 0) throw badRequest('需要 resumeId');
+  res.json({ ok: true, data: latestReview(getDb(), Number(req.params.id), resumeId) });
+});
+
+/** POST /api/jobs/:id/review —— 另起 AI 审稿并给改写稿。 */
+jobsRouter.post('/jobs/:id/review', async (req, res) => {
+  const parsed = z.object({ resumeId: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) throw badRequest('需要 { resumeId }', parsed.error.issues);
+  res.status(201).json({ ok: true, data: await generateReview(getDb(), Number(req.params.id), parsed.data.resumeId) });
 });
 
 /** GET /api/jobs/:id/ats?resumeId= —— ATS 模拟检测（纯规则，不花钱）。 */

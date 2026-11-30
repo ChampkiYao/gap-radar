@@ -266,6 +266,23 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** 简历审稿（独立 AI 挑毛病 + 改写稿）。 */
+export interface ResumeReviewIssue {
+  severity: 'high' | 'medium' | 'low';
+  where: string;
+  problem: string;
+  fix: string;
+}
+
+export interface ResumeReview {
+  id: number;
+  issues: ResumeReviewIssue[];
+  revisedSummary: string;
+  revisedBullets: string[];
+  verdict: string;
+  createdAt: string;
+}
+
 /** ATS 模拟检测结果。 */
 export interface AtsReport {
   score: number;
