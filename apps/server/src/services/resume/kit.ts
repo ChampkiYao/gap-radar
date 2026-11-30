@@ -13,6 +13,7 @@ import { chatJson } from '../llm/client';
 import { getJob } from '../jobs/query';
 import { getResume } from '../resume/store';
 import { getLlmSettings } from '../settings/store';
+import { latestProfile } from '../profile/analyze';
 
 const kitSchema = z.object({
   summary: z.string().trim().min(10).max(800),
@@ -58,6 +59,22 @@ function resumeText(resume: Resume): string {
   ].join('\n');
 }
 
+function profileContext(db: Db): string {
+  const profile = latestProfile(db);
+  if (!profile) return '';
+
+  return [
+    `===== 我的结构化档案（写作时对齐） =====`,
+    `定位：${profile.headline}`,
+    profile.directions.length > 0 ? `推荐方向：${profile.directions.join('；')}` : '',
+    profile.rewritePrinciples.length > 0
+      ? `改写原则：\n${profile.rewritePrinciples.map((item) => `- ${item}`).join('\n')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 /** 生成并保存一份岗位定制材料。 */
 export async function generateResumeKit(
   db: Db,
@@ -77,7 +94,10 @@ export async function generateResumeKit(
         `===== 目标岗位 =====\n${job.title} · ${job.company} · ${job.city} · ${job.salaryText || '薪资未标'}`,
         `===== JD =====\n${job.jdText.slice(0, 3000)}`,
         `===== 我的简历 =====\n${resumeText(resume).slice(0, 4000)}`,
-      ].join('\n\n'),
+        profileContext(db),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     },
   ]);
 

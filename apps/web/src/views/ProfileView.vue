@@ -8,6 +8,18 @@
       </el-button>
     </header>
 
+    <div v-if="profile" class="reuse-bar">
+      <span class="muted small">复用：</span>
+      <el-button size="small" @click="copyText(profile.headline)">复制定位</el-button>
+      <el-button size="small" @click="copyText(profile.directions.join('\n'))">复制方向</el-button>
+      <el-button size="small" @click="copyText(profile.rewritePrinciples.join('\n'))">
+        复制改写原则
+      </el-button>
+      <el-button size="small" type="primary" plain @click="applyToSummary">
+        写入简历摘要
+      </el-button>
+    </div>
+
     <div v-if="loading" v-loading="true" class="loading-box" />
     <el-empty v-else-if="!profile" description="还没有档案，点右上角「生成档案」（一次模型调用）" />
 
@@ -73,9 +85,9 @@
 
 <script setup lang="ts">
 import type { ProfileSnapshot } from '@gap/shared';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { onMounted, ref } from 'vue';
-import { fetchProfile, generateProfile } from '@/api/profile';
+import { applyProfileSummary, fetchProfile, generateProfile } from '@/api/profile';
 
 const profile = ref<ProfileSnapshot | null>(null);
 const loading = ref(true);
@@ -104,6 +116,34 @@ async function generate(): Promise<void> {
 }
 
 onMounted(load);
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制');
+  } catch {
+    ElMessage.warning('复制失败，请手动选中');
+  }
+}
+
+async function applyToSummary(): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '会把「定位 + 推荐方向」加到当前简历摘要最前面（保留原摘要）。之后重新匹配才会用上新摘要。',
+      '写入简历摘要',
+      { type: 'warning', confirmButtonText: '写入', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+
+  try {
+    await applyProfileSummary();
+    ElMessage.success('已写入简历摘要，记得重新匹配');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '写入失败');
+  }
+}
 </script>
 
 <style scoped>
@@ -127,6 +167,13 @@ onMounted(load);
 
 .page-head .el-button {
   margin-left: auto;
+}
+
+.reuse-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .loading-box {

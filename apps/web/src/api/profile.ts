@@ -10,3 +10,8 @@ export function fetchProfile(): Promise<ProfileSnapshot | null> {
 export function generateProfile(): Promise<ProfileSnapshot> {
   return post<ProfileSnapshot>('/profile/analyze', {});
 }
+
+/** 把定位写进当前简历摘要。 */
+export function applyProfileSummary(): Promise<{ summaryMd: string }> {
+  return post<{ summaryMd: string }>('/profile/apply-summary', {});
+}

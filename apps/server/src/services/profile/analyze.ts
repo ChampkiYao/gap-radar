@@ -127,6 +127,33 @@ export async function generateProfile(db: Db): Promise<ProfileSnapshot> {
   return { ...parsed.data, createdAt };
 }
 
+/** 把档案定位写进当前简历摘要（保留原摘要，前面加定位与方向）。 */
+export function applyProfileSummary(db: Db): { summaryMd: string } {
+  const profile = latestProfile(db);
+  if (!profile) throw badRequest('还没有档案，先生成');
+  const resume = getActiveResume(db);
+  if (!resume) throw notFound('没有启用简历');
+
+  const block = [
+    profile.headline,
+    profile.directions.length > 0 ? `推荐方向：${profile.directions.join('；')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const next = resume.summaryMd.includes(profile.headline)
+    ? resume.summaryMd
+    : `${block}\n\n${resume.summaryMd}`.trim();
+
+  db.prepare('update resume set summary_md = ?, updated_at = ? where id = ?').run(
+    next,
+    new Date().toISOString(),
+    resume.id,
+  );
+
+  return { summaryMd: next };
+}
+
 export function latestProfile(db: Db): ProfileSnapshot | null {
   const row = db
     .prepare('select payload_json, created_at from profile_snapshots order by created_at desc, id desc limit 1')
