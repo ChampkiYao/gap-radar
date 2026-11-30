@@ -267,3 +267,10 @@ CREATE TABLE IF NOT EXISTS materials (
   note       TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
+
+-- AI 结构化档案（只保留最新一份）
+CREATE TABLE IF NOT EXISTS profile_snapshots (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  payload_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);

@@ -266,6 +266,23 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** AI 结构化档案。 */
+export interface ProfileSnapshot {
+  headline: string;
+  basicInfo: {
+    name: string;
+    years: string;
+    city: string;
+    degree: string;
+    expectedSalary: string;
+  };
+  strengths: string[];
+  gaps: Array<{ skill: string; why: string; how: string }>;
+  directions: string[];
+  rewritePrinciples: string[];
+  createdAt: string;
+}
+
 /** 档案材料（作品集/证书/推荐信等附件）。 */
 export type MaterialKind = 'portfolio' | 'certificate' | 'recommendation' | 'other';
 
