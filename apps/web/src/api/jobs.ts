@@ -32,6 +32,8 @@ export interface JobListParams {
   onlyUnmatched?: boolean;
   /** true = 只看投递中（已投/已读/面试/Offer）。 */
   applyInProgress?: boolean;
+  /** 只看最近 N 天新抓的岗位。 */
+  freshDays?: number;
   /** true = 只看回收站（已归档）。 */
   archived?: boolean;
   page: number;
@@ -52,6 +54,7 @@ function buildQuery(params: JobListParams): string {
   if (params.salaryMax !== undefined) search.set('salaryMax', String(params.salaryMax));
   if (params.onlyUnmatched) search.set('onlyUnmatched', 'true');
   if (params.applyInProgress) search.set('applyInProgress', 'true');
+  if (params.freshDays) search.set('freshDays', String(params.freshDays));
   if (params.archived) search.set('archived', 'true');
   search.set('page', String(params.page));
   search.set('pageSize', String(params.pageSize));

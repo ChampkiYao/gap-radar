@@ -260,6 +260,11 @@ function onPasteAutoParse(): void {
   }, 100);
 }
 
+/** 14 天内抓取的岗位标「新」。 */
+function isFresh(fetchedAt: string): boolean {
+  return Date.now() - new Date(fetchedAt).getTime() <= 14 * 24 * 60 * 60 * 1000;
+}
+
 /** 复制一段面试文案。 */
 async function copyInterviewText(text: string): Promise<void> {
   try {
@@ -448,6 +453,17 @@ async function saveManual(): Promise<void> {
         <el-checkbox v-model="store.query.applyInProgress" @change="store.applyFilters()">
           投递中
         </el-checkbox>
+        <el-select
+          v-model="store.query.freshDays"
+          placeholder="全部时间"
+          class="w-140"
+          @change="store.applyFilters()"
+        >
+          <el-option label="全部时间" :value="''" />
+          <el-option label="近 7 天" :value="7" />
+          <el-option label="近 14 天" :value="14" />
+          <el-option label="近 30 天" :value="30" />
+        </el-select>
         <el-select v-model="store.query.sort" class="w-140">
           <el-option label="最新抓取" value="fetched_desc" />
           <el-option label="薪资最高" value="salary_desc" />
@@ -509,6 +525,9 @@ async function saveManual(): Promise<void> {
               </el-tag>
               <el-tag v-if="row.source === 'manual'" size="small" type="warning" effect="plain">
                 手动
+              </el-tag>
+              <el-tag v-if="isFresh(row.fetchedAt)" size="small" type="danger" effect="plain">
+                新
               </el-tag>
             </div>
           </template>

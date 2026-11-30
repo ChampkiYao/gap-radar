@@ -33,6 +33,9 @@ interface ApplicationRow {
   applied_at: string;
   follow_up_at: string;
   note: string;
+  referral_contact: string;
+  referral_status: string;
+  referral_note: string;
   updated_at: string;
   title: string;
   company: string;
@@ -44,7 +47,8 @@ interface ApplicationRow {
 }
 
 const SELECT = `
-  select a.job_id, a.status, a.tier, a.applied_at, a.follow_up_at, a.note, a.updated_at,
+  select a.job_id, a.status, a.tier, a.applied_at, a.follow_up_at, a.note,
+         a.referral_contact, a.referral_status, a.referral_note, a.updated_at,
          j.title, j.company, j.city, j.salary_text, j.source, j.archived_at,
          (select max(m.score) from matches m where m.job_id = a.job_id) as best_score
   from applications a join jobs j on j.id = a.job_id
@@ -66,6 +70,14 @@ function mapRow(row: ApplicationRow): Application {
     appliedAt: row.applied_at,
     followUpAt: row.follow_up_at,
     note: row.note,
+    referralContact: row.referral_contact,
+    referralStatus:
+      row.referral_status === 'requested' ||
+      row.referral_status === 'submitted' ||
+      row.referral_status === 'interview'
+        ? row.referral_status
+        : '',
+    referralNote: row.referral_note,
     updatedAt: row.updated_at,
     job: {
       title: row.title,
@@ -89,6 +101,9 @@ export function upsertApplication(
     appliedAt?: string;
     followUpAt?: string;
     note?: string;
+    referralContact?: string;
+    referralStatus?: '' | 'requested' | 'submitted' | 'interview';
+    referralNote?: string;
   },
 ): Application {
   const job = db.prepare('select id from jobs where id = ?').get(jobId) as
@@ -97,7 +112,16 @@ export function upsertApplication(
   if (!job) throw notFound(`岗位 ${jobId} 不存在`);
 
   const existing = db.prepare('select * from applications where job_id = ?').get(jobId) as
-    | { status: string; tier: string; applied_at: string; follow_up_at: string; note: string }
+    | {
+        status: string;
+        tier: string;
+        applied_at: string;
+        follow_up_at: string;
+        note: string;
+        referral_contact: string;
+        referral_status: string;
+        referral_note: string;
+      }
     | undefined;
 
   const now = new Date().toISOString();
@@ -109,14 +133,23 @@ export function upsertApplication(
     (status === 'todo' ? '' : status === 'applied' || status === 'read' ? now : now);
 
   db.prepare(
-    `insert into applications (job_id, status, tier, applied_at, follow_up_at, note, updated_at)
-     values (@jobId, @status, @tier, @appliedAt, @followUpAt, @note, @updatedAt)
+    `insert into applications (
+       job_id, status, tier, applied_at, follow_up_at, note,
+       referral_contact, referral_status, referral_note, updated_at
+     )
+     values (
+       @jobId, @status, @tier, @appliedAt, @followUpAt, @note,
+       @referralContact, @referralStatus, @referralNote, @updatedAt
+     )
      on conflict (job_id) do update set
        status = excluded.status,
        tier = excluded.tier,
        applied_at = excluded.applied_at,
        follow_up_at = excluded.follow_up_at,
        note = excluded.note,
+       referral_contact = excluded.referral_contact,
+       referral_status = excluded.referral_status,
+       referral_note = excluded.referral_note,
        updated_at = excluded.updated_at`,
   ).run({
     jobId,
@@ -125,6 +158,9 @@ export function upsertApplication(
     appliedAt,
     followUpAt: patch.followUpAt ?? existing?.follow_up_at ?? '',
     note: patch.note ?? existing?.note ?? '',
+    referralContact: patch.referralContact ?? existing?.referral_contact ?? '',
+    referralStatus: patch.referralStatus ?? existing?.referral_status ?? '',
+    referralNote: patch.referralNote ?? existing?.referral_note ?? '',
     updatedAt: now,
   });
 

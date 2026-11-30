@@ -506,6 +506,10 @@ export interface Application {
   appliedAt: string;
   followUpAt: string;
   note: string;
+  /** 内推：联系人 / 状态 / 备注。 */
+  referralContact: string;
+  referralStatus: '' | 'requested' | 'submitted' | 'interview';
+  referralNote: string;
   updatedAt: string;
   job: {
     title: string;

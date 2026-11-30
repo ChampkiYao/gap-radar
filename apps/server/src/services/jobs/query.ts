@@ -53,6 +53,11 @@ function buildWhere(query: JobQuery): WhereParts {
        )`,
     );
   }
+  if (query.freshDays) {
+    conditions.push("j.fetched_at >= datetime('now', @fresh)");
+    params['fresh'] = `-${query.freshDays} days`;
+  }
+
   const selectedAreas = query.areas ?? [];
   if (selectedAreas.length > 0) {
     const placeholders = selectedAreas.map((_area, index) => `@area${index}`);

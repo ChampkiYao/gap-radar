@@ -115,6 +115,8 @@ export const jobQuerySchema = z.object({
         .map((item) => item.trim())
         .filter((item) => item.length > 0),
     ),
+  /** 只看最近 N 天新抓的岗位。 */
+  freshDays: z.coerce.number().int().min(1).max(90).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   sort: z.enum(['salary_desc', 'fetched_desc', 'score_desc']).default('fetched_desc'),

@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -73,6 +73,10 @@ function migrate(db: Db): void {
   ensureColumn(db, 'crawl_tasks', 'current_total', 'INTEGER NOT NULL DEFAULT 0');
   // 投递分层：侦察 / 试水 / 正式
   ensureColumn(db, 'applications', 'tier', "TEXT NOT NULL DEFAULT 'formal'");
+  // 内推记录
+  ensureColumn(db, 'applications', 'referral_contact', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'applications', 'referral_status', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'applications', 'referral_note', "TEXT NOT NULL DEFAULT ''");
   // 简历扩展：联系方式 / 教育 / 工作经历 / 链接
   ensureColumn(db, 'resume', 'phone', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'resume', 'email', "TEXT NOT NULL DEFAULT ''");

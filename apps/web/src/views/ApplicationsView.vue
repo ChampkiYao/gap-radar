@@ -7,7 +7,7 @@
  * - 筛选只按状态，避免做一堆没人用的组合条件；
  * - 删除只是删跟踪记录，岗位本身不动。
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type {
   Application,
@@ -117,6 +117,50 @@ async function runGuide(): Promise<void> {
     ElMessage.error(error instanceof Error ? error.message : '生成失败');
   } finally {
     guideLoading.value = false;
+  }
+}
+
+/** 内推记录。 */
+const referralVisible = ref(false);
+const referralJob = ref<Application | null>(null);
+const referralSaving = ref(false);
+const referralForm = reactive({
+  contact: '',
+  status: '' as '' | 'requested' | 'submitted' | 'interview',
+  note: '',
+});
+
+const REFERRAL_LABELS: Record<string, string> = {
+  requested: '已求内推',
+  submitted: '已内推',
+  interview: '内推面试',
+};
+
+function openReferral(row: Application): void {
+  referralJob.value = row;
+  referralForm.contact = row.referralContact;
+  referralForm.status = row.referralStatus;
+  referralForm.note = row.referralNote;
+  referralVisible.value = true;
+}
+
+async function saveReferral(): Promise<void> {
+  if (!referralJob.value) return;
+
+  referralSaving.value = true;
+  try {
+    await updateApplication(referralJob.value.jobId, {
+      referralContact: referralForm.contact.trim(),
+      referralStatus: referralForm.status,
+      referralNote: referralForm.note.trim(),
+    });
+    referralVisible.value = false;
+    await load();
+    ElMessage.success('内推记录已保存');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    referralSaving.value = false;
   }
 }
 
@@ -541,6 +585,9 @@ onMounted(async () => {
                 目标
               </el-tag>
               <el-tag v-if="row.job.archived" size="small" type="info" effect="plain">已归档</el-tag>
+              <el-tag v-if="row.referralStatus" size="small" type="success" effect="plain">
+                内推 · {{ REFERRAL_LABELS[row.referralStatus] }}
+              </el-tag>
             </div>
           </template>
         </el-table-column>
@@ -627,11 +674,12 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="220" align="center">
+        <el-table-column label="操作" width="260" align="center">
           <template #default="{ row }: { row: Application }">
             <el-button link type="primary" @click="openChat(row)">话术</el-button>
             <el-button link type="primary" @click="openGuide(row)">宝典</el-button>
             <el-button link type="primary" @click="openKit(row)">材料</el-button>
+            <el-button link type="primary" @click="openReferral(row)">内推</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -639,6 +687,39 @@ onMounted(async () => {
 
       <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
     </el-card>
+
+    <el-dialog v-model="referralVisible" title="内推记录" width="560px">
+      <div class="muted small chat-job">
+        {{ referralJob?.job.title }} · {{ referralJob?.job.company }}
+      </div>
+
+      <el-form label-width="80px" label-position="left">
+        <el-form-item label="状态">
+          <el-select v-model="referralForm.status" style="width: 180px">
+            <el-option label="无" value="" />
+            <el-option label="已求内推" value="requested" />
+            <el-option label="已内推" value="submitted" />
+            <el-option label="内推面试" value="interview" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="联系人">
+          <el-input v-model="referralForm.contact" placeholder="内推人 / 渠道，如：前同事小王、牛客" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input
+            v-model="referralForm.note"
+            type="textarea"
+            :rows="3"
+            placeholder="内推码、进度、对方反馈"
+          />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="referralVisible = false">取消</el-button>
+        <el-button type="primary" :loading="referralSaving" @click="saveReferral">保存</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="kitVisible" title="岗位定制材料（简历 + 求职信）" width="820px">
       <div class="muted small chat-job">

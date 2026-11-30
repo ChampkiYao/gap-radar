@@ -32,6 +32,9 @@ const bodySchema = z.object({
   appliedAt: dateSchema,
   followUpAt: dateSchema,
   note: z.string().max(2000).optional(),
+  referralContact: z.string().max(100).optional(),
+  referralStatus: z.enum(['', 'requested', 'submitted', 'interview']).optional(),
+  referralNote: z.string().max(1000).optional(),
 });
 
 /** GET /api/applications?status= */

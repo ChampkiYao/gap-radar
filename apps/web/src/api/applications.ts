@@ -14,6 +14,9 @@ export interface ApplicationPatch {
   appliedAt?: string;
   followUpAt?: string;
   note?: string;
+  referralContact?: string;
+  referralStatus?: '' | 'requested' | 'submitted' | 'interview';
+  referralNote?: string;
 }
 
 export function fetchApplications(status?: ApplicationStatus): Promise<Application[]> {
