@@ -30,6 +30,8 @@ export interface JobListParams {
   salaryMin?: number;
   salaryMax?: number;
   onlyUnmatched?: boolean;
+  /** 只看匹配分不低于该值的岗位。 */
+  minScore?: number;
   /** true = 只看投递中（已投/已读/面试/Offer）。 */
   applyInProgress?: boolean;
   /** 只看最近 N 天新抓的岗位。 */
@@ -53,6 +55,7 @@ function buildQuery(params: JobListParams): string {
   if (params.salaryMin !== undefined) search.set('salaryMin', String(params.salaryMin));
   if (params.salaryMax !== undefined) search.set('salaryMax', String(params.salaryMax));
   if (params.onlyUnmatched) search.set('onlyUnmatched', 'true');
+  if (params.minScore !== undefined) search.set('minScore', String(params.minScore));
   if (params.applyInProgress) search.set('applyInProgress', 'true');
   if (params.freshDays) search.set('freshDays', String(params.freshDays));
   if (params.archived) search.set('archived', 'true');

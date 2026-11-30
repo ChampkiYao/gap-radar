@@ -454,6 +454,17 @@ async function saveManual(): Promise<void> {
           投递中
         </el-checkbox>
         <el-select
+          v-model="store.query.minScore"
+          placeholder="匹配分不限"
+          class="w-140"
+          @change="store.applyFilters()"
+        >
+          <el-option label="匹配分不限" :value="''" />
+          <el-option label="匹配分 ≥ 60" :value="60" />
+          <el-option label="匹配分 ≥ 70" :value="70" />
+          <el-option label="匹配分 ≥ 80" :value="80" />
+        </el-select>
+        <el-select
           v-model="store.query.freshDays"
           placeholder="全部时间"
           class="w-140"

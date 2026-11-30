@@ -53,6 +53,13 @@ function buildWhere(query: JobQuery): WhereParts {
        )`,
     );
   }
+  if (query.minScore !== undefined) {
+    conditions.push(
+      '(select max(m.score) from matches m where m.job_id = j.id) >= @minScore',
+    );
+    params['minScore'] = query.minScore;
+  }
+
   if (query.freshDays) {
     conditions.push("j.fetched_at >= datetime('now', @fresh)");
     params['fresh'] = `-${query.freshDays} days`;

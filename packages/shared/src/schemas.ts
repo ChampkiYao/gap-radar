@@ -95,6 +95,8 @@ export const jobQuerySchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  /** 只看匹配分不低于该值的岗位（按历史最高分）。 */
+  minScore: z.coerce.number().int().min(0).max(100).optional(),
   /** 业务标签筛选：逗号分隔，多个标签按「任一」匹配。 */
   tags: z
     .string()
