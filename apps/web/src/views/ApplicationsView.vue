@@ -14,6 +14,7 @@ import type {
   ApplicationStats,
   ApplicationStatus,
   ApplicationTier,
+  AtsReport,
   ChatAnalysis,
   ChatMessage,
   ChatReplyResult,
@@ -41,6 +42,7 @@ import {
 } from '@/api/chat';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchResumes } from '@/api/resumes';
+import { fetchAtsReport } from '@/api/resume-ats';
 import {
   fetchResumeKit,
   generateResumeKit,
@@ -162,6 +164,43 @@ async function saveReferral(): Promise<void> {
   } finally {
     referralSaving.value = false;
   }
+}
+
+/** ATS 模拟检测（免费，不调用模型）。 */
+const atsVisible = ref(false);
+const atsLoading = ref(false);
+const atsReport = ref<AtsReport | null>(null);
+const atsJob = ref<Application | null>(null);
+
+async function openAts(row: Application): Promise<void> {
+  atsJob.value = row;
+  atsReport.value = null;
+  atsVisible.value = true;
+  atsLoading.value = true;
+
+  try {
+    const resumes = await fetchResumes();
+    const active = resumes.find((item) => item.isActive) ?? resumes[0];
+    if (!active) {
+      ElMessage.warning('先去「简历」页填一份');
+      atsVisible.value = false;
+      return;
+    }
+    atsReport.value = await fetchAtsReport(row.jobId, active.id);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '检测失败');
+    atsVisible.value = false;
+  } finally {
+    atsLoading.value = false;
+  }
+}
+
+function verdictLabel(verdict: AtsReport['verdict']): string {
+  return verdict === 'pass' ? '可以通过' : verdict === 'borderline' ? '边缘，建议优化' : '大概率被刷';
+}
+
+function verdictType(verdict: AtsReport['verdict']): 'success' | 'warning' | 'danger' {
+  return verdict === 'pass' ? 'success' : verdict === 'borderline' ? 'warning' : 'danger';
 }
 
 /** 岗位定制材料：摘要 + 要点 + 求职信 + 打印/PDF。 */
@@ -674,11 +713,12 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="260" align="center">
+        <el-table-column label="操作" width="300" align="center">
           <template #default="{ row }: { row: Application }">
             <el-button link type="primary" @click="openChat(row)">话术</el-button>
             <el-button link type="primary" @click="openGuide(row)">宝典</el-button>
             <el-button link type="primary" @click="openKit(row)">材料</el-button>
+            <el-button link type="primary" @click="openAts(row)">ATS</el-button>
             <el-button link type="primary" @click="openReferral(row)">内推</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
@@ -687,6 +727,66 @@ onMounted(async () => {
 
       <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
     </el-card>
+
+    <el-dialog v-model="atsVisible" title="ATS 模拟检测" width="720px">
+      <div class="muted small chat-job">
+        {{ atsJob?.job.title }} · {{ atsJob?.job.company }}
+      </div>
+
+      <div v-loading="atsLoading">
+        <template v-if="atsReport">
+          <div class="ats-head">
+            <el-progress
+              type="circle"
+              :percentage="atsReport.score"
+              :width="80"
+              :status="atsReport.verdict === 'pass' ? 'success' : atsReport.verdict === 'fail' ? 'exception' : 'warning'"
+            />
+            <div>
+              <el-tag :type="verdictType(atsReport.verdict)" effect="plain">
+                {{ verdictLabel(atsReport.verdict) }}
+              </el-tag>
+              <div class="muted small ats-explain">
+                模拟企业简历筛选：关键词覆盖 70% + 结构完整度 30%，仅供参考
+              </div>
+            </div>
+          </div>
+
+          <div class="advice-section">
+            <div class="section-label">结构检查</div>
+            <div v-for="check in atsReport.checks" :key="check.name" class="ats-check">
+              <span :class="check.pass ? 'ok' : 'bad'">{{ check.pass ? '✓' : '✗' }}</span>
+              <b>{{ check.name }}</b>
+              <span class="muted small">{{ check.detail }}</span>
+            </div>
+          </div>
+
+          <div v-if="atsReport.missingKeywords.length > 0" class="advice-section">
+            <div class="section-label">简历里没出现的关键词</div>
+            <el-tag
+              v-for="keyword in atsReport.missingKeywords"
+              :key="keyword"
+              type="danger"
+              effect="plain"
+              class="keyword-tag"
+            >
+              {{ keyword }}
+            </el-tag>
+          </div>
+
+          <div v-if="atsReport.tips.length > 0" class="advice-section">
+            <div class="section-label">优化建议</div>
+            <ul class="qa-outline">
+              <li v-for="tip in atsReport.tips" :key="tip">{{ tip }}</li>
+            </ul>
+          </div>
+        </template>
+      </div>
+
+      <template #footer>
+        <el-button @click="atsVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="referralVisible" title="内推记录" width="560px">
       <div class="muted small chat-job">
@@ -1161,6 +1261,38 @@ onMounted(async () => {
   padding: 10px;
   background: var(--el-fill-color-lighter);
   border-radius: 6px;
+}
+
+.ats-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.ats-explain {
+  margin-top: 6px;
+}
+
+.ats-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.ats-check .ok {
+  color: var(--el-color-success);
+  font-weight: 700;
+}
+
+.ats-check .bad {
+  color: var(--el-color-danger);
+  font-weight: 700;
+}
+
+.keyword-tag {
+  margin: 0 6px 6px 0;
 }
 
 .due-item {

@@ -266,6 +266,16 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** ATS 模拟检测结果。 */
+export interface AtsReport {
+  score: number;
+  verdict: 'pass' | 'borderline' | 'fail';
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  checks: Array<{ name: string; pass: boolean; detail: string }>;
+  tips: string[];
+}
+
 /** STAR 案例（可跨岗位复用的面试故事）。 */
 export interface StarStory {
   id: number;

@@ -13,6 +13,7 @@ import { badRequest, notFound } from '../lib/errors';
 import { archiveJobs, archiveStale, restoreJobs, stalePreview } from '../services/jobs/archive';
 import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
+import { atsReportFor } from '../services/resume/ats';
 import {
   generateResumeKit,
   latestResumeKit,
@@ -125,6 +126,14 @@ jobsRouter.post('/jobs/manual', (req, res) => {
   if (!parsed.success) throw badRequest('手动岗位字段不合法', parsed.error.issues);
 
   res.status(201).json({ ok: true, data: createManualJob(getDb(), parsed.data) });
+});
+
+/** GET /api/jobs/:id/ats?resumeId= —— ATS 模拟检测（纯规则，不花钱）。 */
+jobsRouter.get('/jobs/:id/ats', (req, res) => {
+  const resumeId = typeof req.query['resumeId'] === 'string' ? req.query['resumeId'] : '';
+  if (resumeId.length === 0) throw badRequest('需要 resumeId');
+
+  res.json({ ok: true, data: atsReportFor(getDb(), Number(req.params.id), resumeId) });
 });
 
 /** POST /api/jobs/:id/resume-kit —— 生成岗位定制材料（摘要/要点/求职信）。 */
