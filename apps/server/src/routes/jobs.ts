@@ -13,6 +13,12 @@ import { badRequest, notFound } from '../lib/errors';
 import { archiveJobs, archiveStale, restoreJobs, stalePreview } from '../services/jobs/archive';
 import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
+import {
+  generateResumeKit,
+  latestResumeKit,
+  renderKitHtml,
+} from '../services/resume/kit';
+import { getResume } from '../services/resume/store';
 import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
 import { buildTriage, buildTriageAll } from '../services/jobs/triage';
@@ -119,6 +125,40 @@ jobsRouter.post('/jobs/manual', (req, res) => {
   if (!parsed.success) throw badRequest('手动岗位字段不合法', parsed.error.issues);
 
   res.status(201).json({ ok: true, data: createManualJob(getDb(), parsed.data) });
+});
+
+/** POST /api/jobs/:id/resume-kit —— 生成岗位定制材料（摘要/要点/求职信）。 */
+jobsRouter.post('/jobs/:id/resume-kit', async (req, res) => {
+  const parsed = z.object({ resumeId: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) throw badRequest('需要 { resumeId }', parsed.error.issues);
+
+  const data = await generateResumeKit(getDb(), Number(req.params.id), parsed.data.resumeId);
+  res.status(201).json({ ok: true, data });
+});
+
+/** GET /api/jobs/:id/resume-kit?resumeId= —— 最近一份（没有返回 null）。 */
+jobsRouter.get('/jobs/:id/resume-kit', (req, res) => {
+  const resumeId = typeof req.query['resumeId'] === 'string' ? req.query['resumeId'] : '';
+  if (resumeId.length === 0) throw badRequest('需要 resumeId');
+
+  res.json({ ok: true, data: latestResumeKit(getDb(), Number(req.params.id), resumeId) });
+});
+
+/** GET /api/jobs/:id/resume-kit/print?resumeId= —— 可打印 HTML（另存为 PDF）。 */
+jobsRouter.get('/jobs/:id/resume-kit/print', (req, res) => {
+  const resumeId = typeof req.query['resumeId'] === 'string' ? req.query['resumeId'] : '';
+  if (resumeId.length === 0) throw badRequest('需要 resumeId');
+
+  const db = getDb();
+  const jobId = Number(req.params.id);
+  const job = getJob(db, jobId);
+  if (!job) throw notFound('岗位不存在');
+  const resume = getResume(db, resumeId);
+  if (!resume) throw notFound('简历不存在');
+  const variant = latestResumeKit(db, jobId, resumeId);
+  if (!variant) throw notFound('还没有定制材料，先生成一份');
+
+  res.type('html').send(renderKitHtml(job, resume, variant));
 });
 
 /** GET /api/jobs/:id/interview?resumeId= —— 最近一份面试宝典。 */

@@ -18,6 +18,7 @@ import type {
   ChatMessage,
   ChatReplyResult,
   InterviewGuide,
+  ResumeVariant,
   TargetCompany,
 } from '@gap/shared';
 import {
@@ -40,6 +41,11 @@ import {
 } from '@/api/chat';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchResumes } from '@/api/resumes';
+import {
+  fetchResumeKit,
+  generateResumeKit,
+  resumeKitPrintUrl,
+} from '@/api/resume-kit';
 
 const TIER_META: Array<{ value: ApplicationTier; label: string }> = [
   { value: 'recon', label: '侦察' },
@@ -112,6 +118,56 @@ async function runGuide(): Promise<void> {
   } finally {
     guideLoading.value = false;
   }
+}
+
+/** 岗位定制材料：摘要 + 要点 + 求职信 + 打印/PDF。 */
+const kitVisible = ref(false);
+const kitLoading = ref(false);
+const kit = ref<ResumeVariant | null>(null);
+const kitJob = ref<Application | null>(null);
+const kitResumeId = ref('');
+
+async function openKit(row: Application): Promise<void> {
+  kitJob.value = row;
+  kit.value = null;
+  kitVisible.value = true;
+  kitLoading.value = true;
+
+  try {
+    const resumes = await fetchResumes();
+    const active = resumes.find((item) => item.isActive) ?? resumes[0];
+    if (!active) {
+      ElMessage.warning('先去「简历」页填一份');
+      kitVisible.value = false;
+      return;
+    }
+
+    kitResumeId.value = active.id;
+    kit.value = await fetchResumeKit(row.jobId, active.id);
+  } catch {
+    kit.value = null;
+  } finally {
+    kitLoading.value = false;
+  }
+}
+
+async function runKit(): Promise<void> {
+  if (!kitJob.value || kitResumeId.value.length === 0) return;
+
+  kitLoading.value = true;
+  try {
+    kit.value = await generateResumeKit(kitJob.value.jobId, kitResumeId.value);
+    ElMessage.success('定制材料已生成');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    kitLoading.value = false;
+  }
+}
+
+function openKitPrint(): void {
+  if (!kitJob.value || kitResumeId.value.length === 0) return;
+  window.open(resumeKitPrintUrl(kitJob.value.jobId, kitResumeId.value), '_blank');
 }
 
 /** HR 话术建议与聊天记录。 */
@@ -571,10 +627,11 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="170" align="center">
+        <el-table-column label="操作" width="220" align="center">
           <template #default="{ row }: { row: Application }">
             <el-button link type="primary" @click="openChat(row)">话术</el-button>
             <el-button link type="primary" @click="openGuide(row)">宝典</el-button>
+            <el-button link type="primary" @click="openKit(row)">材料</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -582,6 +639,65 @@ onMounted(async () => {
 
       <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
     </el-card>
+
+    <el-dialog v-model="kitVisible" title="岗位定制材料（简历 + 求职信）" width="820px">
+      <div class="muted small chat-job">
+        {{ kitJob?.job.title }} · {{ kitJob?.job.company }} ·
+        {{ kitJob?.job.salaryText || '薪资未标' }}
+      </div>
+
+      <div v-loading="kitLoading">
+        <template v-if="kit">
+          <div class="muted small guide-time">
+            生成于 {{ new Date(kit.createdAt).toLocaleString('zh-CN', { hour12: false }) }} ·
+            已有记录不会重复花钱
+          </div>
+
+          <div class="advice-section">
+            <div class="section-label">
+              个人摘要
+              <el-button text type="primary" size="small" @click="copyReply(kit.summaryMd)">复制</el-button>
+            </div>
+            <div class="kit-text">{{ kit.summaryMd }}</div>
+          </div>
+
+          <div class="advice-section">
+            <div class="section-label">
+              核心要点
+              <el-button
+                text
+                type="primary"
+                size="small"
+                @click="copyReply(kit.bullets.join('\n'))"
+              >
+                复制
+              </el-button>
+            </div>
+            <ul class="qa-outline">
+              <li v-for="item in kit.bullets" :key="item">{{ item }}</li>
+            </ul>
+          </div>
+
+          <div class="advice-section">
+            <div class="section-label">
+              求职信
+              <el-button text type="primary" size="small" @click="copyReply(kit.coverLetter)">复制</el-button>
+            </div>
+            <div class="kit-text cover">{{ kit.coverLetter }}</div>
+          </div>
+        </template>
+
+        <el-empty v-else description="还没有定制材料，点下面生成（一次模型调用）" :image-size="70" />
+      </div>
+
+      <template #footer>
+        <el-button @click="kitVisible = false">关闭</el-button>
+        <el-button v-if="kit" @click="openKitPrint">打印 / 另存 PDF</el-button>
+        <el-button type="primary" :loading="kitLoading" @click="runKit">
+          {{ kit ? '重新生成' : '生成材料' }}
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="guideVisible" title="面试宝典" width="820px">
       <div class="muted small chat-job">
@@ -945,6 +1061,17 @@ onMounted(async () => {
   margin-top: 2px;
   font-size: 12px;
   color: var(--el-color-primary);
+}
+
+.kit-text {
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.kit-text.cover {
+  padding: 10px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
 }
 
 .due-item {

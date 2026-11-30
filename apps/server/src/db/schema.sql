@@ -222,3 +222,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_job ON chat_messages (job_id, created_at);
+
+-- 按岗位定制的简历材料（摘要 + 要点 + 求职信）
+CREATE TABLE IF NOT EXISTS resume_variants (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id       INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  resume_id    TEXT NOT NULL REFERENCES resume(id) ON DELETE CASCADE,
+  summary_md   TEXT NOT NULL DEFAULT '',
+  bullets_json TEXT NOT NULL DEFAULT '[]',
+  cover_letter TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_resume_variants_job ON resume_variants (job_id, resume_id, created_at DESC);

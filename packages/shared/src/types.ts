@@ -266,6 +266,17 @@ export interface ProfileSettings {
   targetDirections: string;
 }
 
+/** 按岗位定制的简历材料（摘要 + 要点 + 求职信）。 */
+export interface ResumeVariant {
+  id: number;
+  jobId: number;
+  resumeId: string;
+  summaryMd: string;
+  bullets: string[];
+  coverLetter: string;
+  createdAt: string;
+}
+
 /** HR 聊天记录（一条消息）。 */
 export interface ChatMessage {
   id: number;
