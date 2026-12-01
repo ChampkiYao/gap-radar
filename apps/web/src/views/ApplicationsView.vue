@@ -73,6 +73,48 @@ const stats = ref<ApplicationStats | null>(null);
 const loading = ref(false);
 const filter = ref<'' | ApplicationStatus>('');
 
+/** 投递包：把一条投递的所有动作收敛到一个抽屉。 */
+const hubVisible = ref(false);
+const hubRow = ref<Application | null>(null);
+
+function openHub(row: Application): void {
+  hubRow.value = row;
+  hubVisible.value = true;
+}
+
+async function hubChangeTier(tier: ApplicationTier): Promise<void> {
+  if (!hubRow.value) return;
+  try {
+    const saved = await updateApplication(hubRow.value.jobId, { tier });
+    Object.assign(hubRow.value, saved);
+    await load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+async function hubChangeStatus(status: ApplicationStatus): Promise<void> {
+  if (!hubRow.value) return;
+  try {
+    const saved = await updateApplication(hubRow.value.jobId, { status });
+    Object.assign(hubRow.value, saved);
+    await load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+async function hubChangeFollowUp(value: string): Promise<void> {
+  if (!hubRow.value) return;
+  try {
+    const saved = await updateApplication(hubRow.value.jobId, { followUpAt: value || '' });
+    Object.assign(hubRow.value, saved);
+    await load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
 /** 目标公司。 */
 const targets = ref<TargetCompany[]>([]);
 const newTarget = ref('');
@@ -770,14 +812,9 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="300" align="center">
+        <el-table-column label="操作" width="90" align="center">
           <template #default="{ row }: { row: Application }">
-            <el-button link type="primary" @click="openChat(row)">话术</el-button>
-            <el-button link type="primary" @click="openGuide(row)">宝典</el-button>
-            <el-button link type="primary" @click="openKit(row)">材料</el-button>
-            <el-button link type="primary" @click="openAts(row)">ATS</el-button>
-            <el-button link type="primary" @click="openReferral(row)">内推</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <el-button link type="primary" @click="openHub(row)">打开</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -1187,6 +1224,77 @@ onMounted(async () => {
         </el-alert>
       </template>
     </el-dialog>
+    <el-drawer v-model="hubVisible" title="投递包" size="480px">
+      <template v-if="hubRow">
+        <div class="hub-job">
+          <div class="hub-title">{{ hubRow.job.title }}</div>
+          <div class="muted small">
+            {{ hubRow.job.company }} · {{ hubRow.job.city }} ·
+            {{ hubRow.job.salaryText || '薪资未标' }}
+          </div>
+          <el-tag v-if="isTarget(hubRow.job.company)" size="small" type="warning" effect="plain">
+            目标公司
+          </el-tag>
+        </div>
+
+        <el-form label-width="80px" label-position="left" class="hub-form">
+          <el-form-item label="层级">
+            <el-select
+              :model-value="hubRow.tier"
+              size="small"
+              @change="(value: ApplicationTier) => hubChangeTier(value)"
+            >
+              <el-option
+                v-for="meta in TIER_META"
+                :key="meta.value"
+                :label="meta.label"
+                :value="meta.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select
+              :model-value="hubRow.status"
+              size="small"
+              @change="(value: ApplicationStatus) => hubChangeStatus(value)"
+            >
+              <el-option
+                v-for="meta in STATUS_META"
+                :key="meta.value"
+                :label="meta.label"
+                :value="meta.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="跟进日期">
+            <el-date-picker
+              :model-value="hubRow.followUpAt"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选日期"
+              @update:model-value="(value: string | null) => hubChangeFollowUp(value ?? '')"
+            />
+          </el-form-item>
+        </el-form>
+
+        <div class="hub-actions">
+          <el-button @click="openChat(hubRow)">话术 / 聊天</el-button>
+          <el-button @click="openKit(hubRow)">定制材料</el-button>
+          <el-button @click="openGuide(hubRow)">面试宝典</el-button>
+          <el-button @click="openAts(hubRow)">ATS 检测</el-button>
+          <el-button @click="openReferral(hubRow)">内推记录</el-button>
+        </div>
+
+        <el-button
+          type="danger"
+          plain
+          class="hub-delete"
+          @click="remove(hubRow); hubVisible = false"
+        >
+          删除这条投递记录
+        </el-button>
+      </template>
+    </el-drawer>
   </section>
 </template>
 
@@ -1336,6 +1444,33 @@ onMounted(async () => {
 .analysis-line {
   margin-bottom: 6px;
   line-height: 1.6;
+}
+
+.hub-job {
+  margin-bottom: 14px;
+}
+
+.hub-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.hub-form {
+  margin-bottom: 6px;
+}
+
+.hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.hub-delete {
+  margin-top: 14px;
 }
 
 .guide-time {

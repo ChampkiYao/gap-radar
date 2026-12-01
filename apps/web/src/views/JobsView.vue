@@ -976,6 +976,12 @@ async function saveManual(): Promise<void> {
 
           <div class="drawer-footer">
             <div class="footer-left">
+              <el-button
+                type="primary"
+                @click="openApply(store.detail as unknown as JobListItem)"
+              >
+                投递
+              </el-button>
               <el-button type="primary" :loading="interviewLoading" @click="openInterview">
                 面试宝典
               </el-button>
