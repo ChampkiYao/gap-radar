@@ -14,6 +14,7 @@ import { archiveJobs, archiveStale, restoreJobs, stalePreview } from '../service
 import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
 import { generateReview, latestReview } from '../services/resume/review';
+import { getJobGreeting, regenerateJobGreeting } from '../services/analysis/greeting';
 import { atsReportFor } from '../services/resume/ats';
 import {
   generateResumeKit,
@@ -127,6 +128,17 @@ jobsRouter.post('/jobs/manual', (req, res) => {
   if (!parsed.success) throw badRequest('手动岗位字段不合法', parsed.error.issues);
 
   res.status(201).json({ ok: true, data: createManualJob(getDb(), parsed.data) });
+});
+
+/** GET /api/jobs/:id/greeting —— 该岗位已有招呼语（取最高分匹配）。 */
+jobsRouter.get('/jobs/:id/greeting', (req, res) => {
+  res.json({ ok: true, data: { greeting: getJobGreeting(getDb(), Number(req.params.id)) } });
+});
+
+/** POST /api/jobs/:id/greeting —— 重新生成招呼语。 */
+jobsRouter.post('/jobs/:id/greeting', async (req, res) => {
+  const data = await regenerateJobGreeting(getDb(), Number(req.params.id));
+  res.json({ ok: true, data });
 });
 
 /** GET /api/jobs/:id/review?resumeId= —— 最近一次审稿。 */

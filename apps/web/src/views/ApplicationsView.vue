@@ -45,6 +45,7 @@ import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchResumes } from '@/api/resumes';
 import { fetchAtsReport } from '@/api/resume-ats';
 import { fetchReview, generateReview } from '@/api/resume-review';
+import { fetchJobGreeting, generateJobGreeting } from '@/api/greeting';
 import {
   fetchResumeKit,
   generateResumeKit,
@@ -294,6 +295,8 @@ const chatMessage = ref('');
 const chatLoading = ref(false);
 const chatResult = ref<ChatReplyResult | null>(null);
 const chatMessages = ref<ChatMessage[]>([]);
+const greetingText = ref('');
+const greetingLoading = ref(false);
 const chatRole = ref<'hr' | 'me'>('hr');
 const chatDraft = ref('');
 const chatSaving = ref(false);
@@ -313,6 +316,26 @@ async function openChat(row: Application): Promise<void> {
     chatMessages.value = await fetchChatMessages(row.jobId);
   } catch {
     chatMessages.value = [];
+  }
+
+  try {
+    greetingText.value = (await fetchJobGreeting(row.jobId)).greeting;
+  } catch {
+    greetingText.value = '';
+  }
+}
+
+async function genGreeting(): Promise<void> {
+  if (!chatJob.value) return;
+
+  greetingLoading.value = true;
+  try {
+    greetingText.value = (await generateJobGreeting(chatJob.value.jobId)).greeting;
+    ElMessage.success('招呼语已生成');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    greetingLoading.value = false;
   }
 }
 
@@ -1051,6 +1074,21 @@ onMounted(async () => {
       <div class="muted small chat-job">
         {{ chatJob?.job.title }} · {{ chatJob?.job.company }} ·
         {{ chatJob?.job.salaryText || '薪资未标' }}
+      </div>
+
+      <div class="advice-section">
+        <div class="section-label">
+          开场招呼语（首次联系）
+          <el-button text type="primary" size="small" :disabled="!greetingText" @click="copyReply(greetingText)">
+            复制
+          </el-button>
+          <el-button text type="primary" size="small" :loading="greetingLoading" @click="genGreeting">
+            {{ greetingText ? '重新生成' : '生成' }}
+          </el-button>
+        </div>
+        <div class="kit-text">
+          {{ greetingText || '（还没有招呼语；生成需要这个岗位有匹配记录）' }}
+        </div>
       </div>
 
       <div class="chat-panel">

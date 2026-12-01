@@ -10,12 +10,12 @@
 
 import { z } from 'zod';
 import type { Db } from '../../db/client';
-import { upstreamError } from '../../lib/errors';
+import { badRequest, upstreamError } from '../../lib/errors';
 import { chatJson } from '../llm/client';
 import type { ChatMessage } from '../llm/client';
 import { costOf } from '../llm/cost';
 import { getResume } from '../resume/store';
-import { getGreetingPrompt } from '../settings/store';
+import { getGreetingPrompt, getLlmSettings } from '../settings/store';
 import type { LlmSettings } from '../settings/store';
 
 const greetingSchema = z.object({ greeting: z.string().trim().min(1).max(200) });
@@ -24,6 +24,35 @@ export interface GreetingResult {
   greeting: string;
   tokens: number;
   costUsd: number;
+}
+
+/** 岗位的最佳匹配记录（用于取招呼语）。 */
+function bestMatchOf(db: Db, jobId: number): { analysis_id: string; greeting: string } | null {
+  const row = db
+    .prepare(
+      `select analysis_id, greeting from matches
+       where job_id = ? order by score desc, created_at desc limit 1`,
+    )
+    .get(jobId) as { analysis_id: string; greeting: string } | undefined;
+  return row ?? null;
+}
+
+/** 读当前岗位已有的招呼语（没有返回空串）。 */
+export function getJobGreeting(db: Db, jobId: number): string {
+  return bestMatchOf(db, jobId)?.greeting ?? '';
+}
+
+/** 重新生成岗位招呼语（基于该岗位最高分那次匹配）。 */
+export async function regenerateJobGreeting(db: Db, jobId: number): Promise<GreetingResult> {
+  const match = bestMatchOf(db, jobId);
+  if (!match) throw badRequest('这个岗位还没有匹配记录，先去「匹配工作台」跑一次');
+
+  return generateGreeting({
+    db,
+    settings: getLlmSettings(db),
+    analysisId: match.analysis_id,
+    jobId,
+  });
 }
 
 /** 给某个岗位生成一句招呼语，并写回 matches.greeting。 */

@@ -4,7 +4,7 @@
  *
  * 页面自己不做数据请求，全部走 store —— 这样「筛选条件跨页面保留」是免费的。
  */
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import type { InterviewGuide, JobListItem, ManualDraft, Resume } from '@gap/shared';
 import { JOB_BUSINESS_TAGS } from '@gap/shared';
@@ -19,6 +19,7 @@ import { fetchResumes } from '@/api/resumes';
 import { saveApplication } from '@/api/applications';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchTargetCompanies } from '@/api/targets';
+import { fetchJobGreeting, generateJobGreeting } from '@/api/greeting';
 import { useJobsStore } from '@/stores/jobs';
 
 const store = useJobsStore();
@@ -308,6 +309,48 @@ function onPasteAutoParse(): void {
     void runParse();
   }, 100);
 }
+
+/** 岗位详情里的招呼语。 */
+const greetingText = ref('');
+const greetingLoading = ref(false);
+
+async function loadGreeting(regenerate = false): Promise<void> {
+  const job = store.detail;
+  if (!job) return;
+
+  greetingLoading.value = true;
+  try {
+    if (regenerate) {
+      const result = await generateJobGreeting(job.id);
+      greetingText.value = result.greeting;
+      ElMessage.success('招呼语已生成');
+    } else {
+      greetingText.value = (await fetchJobGreeting(job.id)).greeting;
+    }
+  } catch (error) {
+    if (regenerate) ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    greetingLoading.value = false;
+  }
+}
+
+async function copyGreetingDetail(): Promise<void> {
+  if (!greetingText.value) return;
+  try {
+    await navigator.clipboard.writeText(greetingText.value);
+    ElMessage.success('招呼语已复制，去 BOSS 粘贴');
+  } catch {
+    ElMessage.warning('复制失败，请手动选中');
+  }
+}
+
+watch(
+  () => store.detail?.id,
+  (id) => {
+    greetingText.value = '';
+    if (id) void loadGreeting();
+  },
+);
 
 /** 14 天内抓取的岗位标「新」。 */
 function isFresh(fetchedAt: string): boolean {
@@ -882,6 +925,35 @@ async function saveManual(): Promise<void> {
           </div>
 
           <div class="drawer-section">
+            <div class="section-label">
+              打招呼
+              <span class="greeting-actions">
+                <el-button
+                  text
+                  type="primary"
+                  size="small"
+                  :disabled="!greetingText"
+                  @click="copyGreetingDetail"
+                >
+                  复制
+                </el-button>
+                <el-button
+                  text
+                  type="primary"
+                  size="small"
+                  :loading="greetingLoading"
+                  @click="loadGreeting(true)"
+                >
+                  {{ greetingText ? '重新生成' : '生成' }}
+                </el-button>
+              </span>
+            </div>
+            <p class="greeting-text">
+              {{ greetingText || '（还没有招呼语；生成需要这个岗位有匹配记录）' }}
+            </p>
+          </div>
+
+          <div class="drawer-section">
             <div class="section-label">技能要求</div>
             <div class="skills">
               <el-tag
@@ -1051,6 +1123,19 @@ async function saveManual(): Promise<void> {
 
 .drawer-section {
   margin-bottom: 16px;
+}
+
+.greeting-actions {
+  margin-left: 8px;
+}
+
+.greeting-text {
+  margin: 6px 0 0;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  background: var(--el-fill-color-lighter);
+  padding: 8px;
+  border-radius: 6px;
 }
 
 .section-label {
