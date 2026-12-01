@@ -14,7 +14,7 @@ interface QueryState {
   q: string;
   exp: string;
   source: '' | 'boss' | 'manual';
-  tags: Array<'广告投放' | '游戏' | '中后台' | '电商' | 'AI'>;
+  tags: Array<'广告投放' | '游戏' | '中后台' | '电商' | 'AI' | '外包'>;
   areas: string[];
   salaryMin: number | undefined;
   salaryMax: number | undefined;

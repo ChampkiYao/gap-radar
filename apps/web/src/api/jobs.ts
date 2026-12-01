@@ -24,7 +24,7 @@ export interface JobListParams {
   exp?: string;
   source?: 'boss' | 'manual';
   /** 业务标签（多选，按「任一」匹配）。 */
-  tags?: Array<'广告投放' | '游戏' | '中后台' | '电商' | 'AI'>;
+  tags?: Array<'广告投放' | '游戏' | '中后台' | '电商' | 'AI' | '外包'>;
   /** 区域（多选，按「任一」匹配，如 宝安区）。 */
   areas?: string[];
   salaryMin?: number;

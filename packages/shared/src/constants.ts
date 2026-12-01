@@ -209,7 +209,7 @@ export function learnCostSaving(cost: LearnCost): number {
 }
 
 // ---- 岗位业务标签 ----
-export const JOB_BUSINESS_TAGS = ['广告投放', '游戏', '中后台', '电商', 'AI'] as const;
+export const JOB_BUSINESS_TAGS = ['广告投放', '游戏', '中后台', '电商', 'AI', '外包'] as const;
 
 export type JobBusinessTag = (typeof JOB_BUSINESS_TAGS)[number];
 
@@ -219,6 +219,7 @@ export const BUSINESS_TAG_KEYWORDS: Record<JobBusinessTag, string[]> = {
   中后台: ['中后台', '管理后台', '后台管理', 'B端', '中台', 'SaaS'],
   电商: ['电商', '跨境', '店铺', '订单'],
   AI: ['AI', '大模型', 'LLM', 'Agent', 'RAG'],
+  外包: ['外包', '驻场', '派遣', '外派', '人力外包', '项目制', '人力服务'],
 };
 
 /** 从标题/JD/技能里推断业务标签（可多个）。 */
