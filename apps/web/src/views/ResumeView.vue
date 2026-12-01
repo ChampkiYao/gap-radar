@@ -329,25 +329,28 @@ function applyDraft(draft: ResumeDraft, filename: string): void {
   form.name = draft.name.trim() || fallbackName;
   form.years = draft.years;
   form.degree = draft.degree;
+  form.school = draft.school;
+  form.major = draft.major;
   form.city = draft.city;
+  form.phone = draft.phone;
+  form.email = draft.email;
+  form.expectedSalary = draft.expectedSalary;
   form.skills = [...draft.skills];
   form.summaryMd = draft.summaryMd;
+  form.works = draft.works.map((work) => ({
+    company: work.company,
+    role: work.role,
+    period: work.period,
+    highlightsText: work.highlights.join('\n'),
+  }));
   form.projects = draft.projects.map((project) => ({
     name: project.name,
     role: project.role,
     period: project.period,
     highlightsText: project.highlights.join('\n'),
   }));
-
-  // 新字段从空开始，避免把上一份简历的信息带过来
-  form.school = '';
-  form.major = '';
-  form.phone = '';
-  form.email = '';
-  form.expectedSalary = '';
-  form.works = [];
-  form.linksText = '';
-  form.certificatesText = '';
+  form.linksText = draft.links.join('\n');
+  form.certificatesText = draft.certificates.join('\n');
 }
 
 async function save(): Promise<void> {

@@ -214,9 +214,25 @@ export const resumeDraftSchema = z.object({
   name: z.string().max(100).default(''),
   years: z.coerce.number().int().min(0).max(60).nullable().default(null),
   degree: z.string().max(20).default(''),
+  school: z.string().max(100).default(''),
+  major: z.string().max(100).default(''),
   city: z.string().max(50).default(''),
+  phone: z.string().max(30).default(''),
+  email: z.string().max(100).default(''),
+  expectedSalary: z.string().max(50).default(''),
   skills: z.array(z.string()).max(100).default([]),
   summaryMd: z.string().max(5000).default(''),
+  works: z
+    .array(
+      z.object({
+        company: z.string().default(''),
+        role: z.string().default(''),
+        period: z.string().default(''),
+        highlights: z.array(z.string()).default([]),
+      }),
+    )
+    .max(20)
+    .default([]),
   projects: z
     .array(
       z.object({
@@ -228,6 +244,8 @@ export const resumeDraftSchema = z.object({
     )
     .max(20)
     .default([]),
+  links: z.array(z.string()).max(10).default([]),
+  certificates: z.array(z.string()).max(20).default([]),
 });
 
 export type ResumeDraft = z.infer<typeof resumeDraftSchema>;
