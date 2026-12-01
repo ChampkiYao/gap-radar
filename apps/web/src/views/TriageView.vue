@@ -56,10 +56,10 @@ async function openDetail(row: TriageJob): Promise<void> {
 }
 
 const tabs = [
-  { name: 'recommended', label: '推荐' },
-  { name: 'transferable', label: '可转岗' },
-  { name: 'lowValue', label: '转岗成本高' },
-  { name: 'mismatch', label: '不匹配' },
+  { name: 'recommended', label: '推荐', hint: '分数够、薪资够，优先投' },
+  { name: 'transferable', label: '可转岗', hint: '方向对但缺技能，一周内能补；不会被批量归档' },
+  { name: 'lowValue', label: '转岗成本高', hint: '降薪/降级/换方向代价大，建议逐条确认' },
+  { name: 'mismatch', label: '不匹配', hint: '方向和技能都不相关，可一键归档' },
 ] as const;
 
 /** 当前标签页：必须显式给 v-model，否则 Element Plus 不会激活任何面板。 */
@@ -304,7 +304,15 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
         </el-button>
       </div>
 
-      <el-empty v-if="analyses.length === 0" description="还没有已完成的匹配批次，先去「匹配工作台」跑一轮" :image-size="90" />
+      <el-empty
+        v-if="analyses.length === 0"
+        description="还没有已完成的匹配批次：先去「匹配工作台」跑一轮"
+        :image-size="90"
+      >
+        <router-link to="/analysis">
+          <el-button type="primary">去匹配</el-button>
+        </router-link>
+      </el-empty>
 
       <template v-else>
         <el-alert
@@ -333,7 +341,9 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
         <el-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name">
           <template #label>
             <span class="tab-label">
-              {{ tab.label }}
+              <el-tooltip :content="tab.hint" placement="top">
+                <span class="tab-name">{{ tab.label }}</span>
+              </el-tooltip>
               <el-tag size="small" :type="bucketType(tab.name)" effect="plain">
                 {{ triage?.counts[tab.name] ?? 0 }}
               </el-tag>

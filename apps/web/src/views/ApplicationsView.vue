@@ -819,7 +819,11 @@ onMounted(async () => {
         </el-table-column>
       </el-table>
 
-      <el-empty v-if="!loading && items.length === 0" description="还没有投递记录" />
+      <el-empty v-if="!loading && items.length === 0" description="还没有投递记录：去岗位库点「投递」加入跟踪">
+        <router-link to="/jobs">
+          <el-button type="primary">去岗位库</el-button>
+        </router-link>
+      </el-empty>
     </el-card>
 
     <el-dialog v-model="atsVisible" title="ATS 模拟检测" width="720px">

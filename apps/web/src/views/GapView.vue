@@ -419,6 +419,14 @@ function percent(rate: number): string {
       </el-row>
     </template>
 
+    <el-card v-if="!report && !analyses.some((item) => item.status === 'done')" shadow="never">
+      <el-empty description="还没有已完成的匹配批次：先去「匹配工作台」跑一轮">
+        <router-link to="/analysis">
+          <el-button type="primary">去匹配</el-button>
+        </router-link>
+      </el-empty>
+    </el-card>
+
     <el-card v-else shadow="never">
       <el-empty description="这个批次还没生成报告">
         <el-button type="primary" :loading="generating" :disabled="!selectedId" @click="generate">

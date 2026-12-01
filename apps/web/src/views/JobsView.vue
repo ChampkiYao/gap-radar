@@ -28,6 +28,7 @@ const importing = ref(false);
 
 /** 手动归档 / 恢复。 */
 const selectedIds = ref<number[]>([]);
+const showAdvanced = ref(false);
 
 function onSelectionChange(rows: JobListItem[]): void {
   selectedIds.value = rows.map((row) => row.id);
@@ -471,6 +472,12 @@ async function saveManual(): Promise<void> {
           class="w-240"
           @keyup.enter="store.applyFilters()"
         />
+        <el-button type="primary" @click="store.applyFilters()">查询</el-button>
+        <el-button @click="store.resetFilters()">重置</el-button>
+        <el-button text type="primary" @click="showAdvanced = !showAdvanced">
+          {{ showAdvanced ? '收起筛选' : '更多筛选' }}
+        </el-button>
+        <template v-if="showAdvanced">
         <el-select
           v-model="store.query.exp"
           placeholder="经验"
@@ -567,13 +574,12 @@ async function saveManual(): Promise<void> {
           <el-option label="近 14 天" :value="14" />
           <el-option label="近 30 天" :value="30" />
         </el-select>
+        </template>
         <el-select v-model="store.query.sort" class="w-140">
           <el-option label="最新抓取" value="fetched_desc" />
           <el-option label="薪资最高" value="salary_desc" />
           <el-option label="匹配分" value="score_desc" />
         </el-select>
-        <el-button type="primary" @click="store.applyFilters()">查询</el-button>
-        <el-button @click="store.resetFilters()">重置</el-button>
         <el-checkbox v-model="store.query.archived" @change="store.applyFilters()">
           回收站（已归档）
         </el-checkbox>

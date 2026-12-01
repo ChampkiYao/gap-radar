@@ -28,6 +28,23 @@ function isApiFail(value: unknown): value is ApiFail {
   return isRecord(value) && value['ok'] === false && isRecord(value['error']);
 }
 
+/** 把技术错误翻译成人话；认不出来的原样返回。 */
+function friendlyMessage(message: string): string {
+  if (/code 37|安全校验|风控/.test(message)) {
+    return 'BOSS 要求安全验证：去「采集」页重新扫码登录后再试';
+  }
+  if (/符合 schema|校验失败|输出字段|不是合法 JSON/.test(message)) {
+    return '数据格式异常：刷新后重试一次；还不行就删掉这条记录重来';
+  }
+  if (/fetch failed|Failed to fetch|ECONNREFUSED|EADDRINUSE|NetworkError/i.test(message)) {
+    return '服务没连上：确认 Gap Radar 服务在运行（双击 start.bat 或 pnpm start）';
+  }
+  if (/401|403/.test(message)) {
+    return '没有权限或登录已失效，请刷新页面重试';
+  }
+  return message;
+}
+
 /** 发请求并解包；`path` 不含 `/api` 前缀。 */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -41,7 +58,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const payload: unknown = await response.json().catch(() => null);
 
   if (isApiFail(payload)) {
-    throw new ApiClientError(response.status, payload.error.code, payload.error.message);
+    throw new ApiClientError(
+      response.status,
+      payload.error.code,
+      friendlyMessage(payload.error.message),
+    );
   }
 
   if (!response.ok) {
