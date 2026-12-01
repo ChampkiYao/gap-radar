@@ -18,6 +18,7 @@ import {
 import { fetchResumes } from '@/api/resumes';
 import { saveApplication } from '@/api/applications';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
+import { fetchTargetCompanies } from '@/api/targets';
 import { useJobsStore } from '@/stores/jobs';
 
 const store = useJobsStore();
@@ -61,13 +62,61 @@ async function restoreOne(row: JobListItem): Promise<void> {
   }
 }
 
-/** 一键加入投递跟踪（默认「已投」）。 */
-async function markApplied(row: JobListItem): Promise<void> {
+/** 投递弹窗：按规则建议层级，用户确认后再保存。 */
+const applyVisible = ref(false);
+const applyJob = ref<JobListItem | null>(null);
+const applyTier = ref<'recon' | 'trial' | 'formal'>('trial');
+const applyStatus = ref<'todo' | 'applied'>('applied');
+const applySaving = ref(false);
+const targetNames = ref<string[]>([]);
+
+const TIER_LABELS: Record<'recon' | 'trial' | 'formal', string> = {
+  recon: '侦察（练手/外包/低分）',
+  trial: '试水（方向对、验证简历）',
+  formal: '正式（高分/目标公司）',
+};
+
+function suggestTier(job: JobListItem): 'recon' | 'trial' | 'formal' {
+  if (targetNames.value.includes(job.company)) return 'formal';
+  if (job.tags.includes('外包')) return 'recon';
+
+  const score = job.bestScore ?? 0;
+  const salaryMax = job.salaryMax ?? 0;
+
+  if (score >= 80 && (salaryMax === 0 || salaryMax >= 15)) return 'formal';
+  if (score >= 72) return 'trial';
+  return 'recon';
+}
+
+async function loadTargetNames(): Promise<void> {
   try {
-    await saveApplication(row.id, { status: 'applied' });
-    ElMessage.success('已加入投递跟踪');
+    const targets = await fetchTargetCompanies();
+    targetNames.value = targets.map((item) => item.name);
+  } catch {
+    targetNames.value = [];
+  }
+}
+
+function openApply(row: JobListItem): void {
+  applyJob.value = row;
+  applyTier.value = suggestTier(row);
+  applyStatus.value = 'applied';
+  applyVisible.value = true;
+}
+
+async function confirmApply(): Promise<void> {
+  const job = applyJob.value;
+  if (!job) return;
+
+  applySaving.value = true;
+  try {
+    await saveApplication(job.id, { tier: applyTier.value, status: applyStatus.value });
+    applyVisible.value = false;
+    ElMessage.success(`已加入投递跟踪（${TIER_LABELS[applyTier.value].split('（')[0]}）`);
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '标记失败');
+  } finally {
+    applySaving.value = false;
   }
 }
 
@@ -138,7 +187,7 @@ const salaryHint = computed(() => {
 });
 
 onMounted(async () => {
-  await Promise.all([store.load(), store.loadFilters()]);
+  await Promise.all([store.load(), store.loadFilters(), loadTargetNames()]);
 });
 
 /** 表格行点击 → 打开 JD 抽屉。 */
@@ -599,7 +648,7 @@ async function saveManual(): Promise<void> {
         <el-table-column label="操作" width="130" align="center">
           <template #default="{ row }: { row: JobListItem }">
             <template v-if="!store.query.archived">
-              <el-button link type="primary" @click.stop="markApplied(row)">投递</el-button>
+              <el-button link type="primary" @click.stop="openApply(row)">投递</el-button>
               <el-button link type="danger" @click.stop="archiveOne(row)">归档</el-button>
             </template>
             <el-button v-else link type="primary" @click.stop="restoreOne(row)">恢复</el-button>
@@ -620,6 +669,37 @@ async function saveManual(): Promise<void> {
         />
       </div>
     </el-card>
+
+    <el-dialog v-model="applyVisible" title="加入投递跟踪" width="560px">
+      <div class="muted small apply-job">
+        {{ applyJob?.title }} · {{ applyJob?.company }} · {{ applyJob?.salaryText || '薪资未标' }}
+      </div>
+
+      <el-form label-width="70px" label-position="left">
+        <el-form-item label="层级">
+          <el-radio-group v-model="applyTier">
+            <el-radio-button label="recon">侦察</el-radio-button>
+            <el-radio-button label="trial">试水</el-radio-button>
+            <el-radio-button label="formal">正式</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="applyStatus">
+            <el-radio label="todo">待投</el-radio>
+            <el-radio label="applied">已投</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+
+      <div class="muted small">
+        建议：{{ applyJob ? TIER_LABELS[suggestTier(applyJob)] : '—' }}（按目标公司 / 外包 / 分数自动判断，可改）
+      </div>
+
+      <template #footer>
+        <el-button @click="applyVisible = false">取消</el-button>
+        <el-button type="primary" :loading="applySaving" @click="confirmApply">确认</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="manualVisible" title="粘贴 JD（非 BOSS 岗位）" width="720px">
       <el-input
