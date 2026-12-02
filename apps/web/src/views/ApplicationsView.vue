@@ -19,10 +19,12 @@ import type {
   ChatMessage,
   ChatReplyResult,
   InterviewGuide,
+  PrepChecklistKey,
   ResumeReview,
   ResumeVariant,
   TargetCompany,
 } from '@gap/shared';
+import { PREP_CHECKLIST_ITEMS } from '@gap/shared';
 import {
   fetchApplicationStats,
   fetchApplications,
@@ -68,6 +70,9 @@ const STATUS_META: Array<{ value: ApplicationStatus; label: string; type: string
   { value: 'withdrawn', label: '已放弃', type: 'info' },
 ];
 
+/** 出发前确认的项数（抽屉进度与列表提醒共用）。 */
+const PREP_TOTAL = PREP_CHECKLIST_ITEMS.length;
+
 const items = ref<Application[]>([]);
 const stats = ref<ApplicationStats | null>(null);
 const loading = ref(false);
@@ -99,6 +104,9 @@ async function hubChangeStatus(status: ApplicationStatus): Promise<void> {
     const saved = await updateApplication(hubRow.value.jobId, { status });
     Object.assign(hubRow.value, saved);
     await load();
+    if (status === 'interview' && hubRow.value.prepChecklist.length < PREP_TOTAL) {
+      ElMessage.warning('出发前确认还没问齐：先补薪资/地点/流程，别白跑一趟');
+    }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存失败');
   }
@@ -112,6 +120,40 @@ async function hubChangeFollowUp(value: string): Promise<void> {
     await load();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+/** 出发前确认：勾选即保存，已问清的项数在抽屉里显示。 */
+const prepSaving = ref(false);
+const hubPrepDone = computed(() => hubRow.value?.prepChecklist.length ?? 0);
+
+/** 薪资项把岗位标注的区间带出来，省得再去翻 JD。 */
+function prepAsk(item: (typeof PREP_CHECKLIST_ITEMS)[number]): string {
+  const salaryText = hubRow.value?.job.salaryText ?? '';
+  if (item.key === 'salary' && salaryText.length > 0) {
+    return `${item.ask}（岗位标注 ${salaryText}）`;
+  }
+  return item.ask;
+}
+
+async function togglePrep(key: PrepChecklistKey): Promise<void> {
+  if (!hubRow.value || prepSaving.value) return;
+
+  const current = hubRow.value.prepChecklist;
+  const next = current.includes(key)
+    ? current.filter((item) => item !== key)
+    : [...current, key];
+  const jobId = hubRow.value.jobId;
+
+  prepSaving.value = true;
+  try {
+    const saved = await updateApplication(jobId, { prepChecklist: next });
+    Object.assign(hubRow.value, saved);
+    await load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    prepSaving.value = false;
   }
 }
 
@@ -551,6 +593,9 @@ async function changeStatus(row: Application, status: ApplicationStatus): Promis
     Object.assign(row, saved);
     await load();
     ElMessage.success(`已标记为「${statusLabel(status)}」`);
+    if (status === 'interview' && row.prepChecklist.length < PREP_TOTAL) {
+      ElMessage.warning('出发前确认还没问齐：打开「投递包」补上薪资/地点/流程，别白跑一趟');
+    }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存失败');
   }
@@ -725,6 +770,14 @@ onMounted(async () => {
               <el-tag v-if="row.job.archived" size="small" type="info" effect="plain">已归档</el-tag>
               <el-tag v-if="row.referralStatus" size="small" type="success" effect="plain">
                 内推 · {{ REFERRAL_LABELS[row.referralStatus] }}
+              </el-tag>
+              <el-tag
+                v-if="row.status === 'interview' && row.prepChecklist.length < PREP_TOTAL"
+                size="small"
+                type="warning"
+                effect="plain"
+              >
+                出发前 {{ row.prepChecklist.length }}/{{ PREP_TOTAL }}
               </el-tag>
             </div>
           </template>
@@ -1281,6 +1334,33 @@ onMounted(async () => {
           </el-form-item>
         </el-form>
 
+        <div class="prep">
+          <div class="prep-head">
+            <span class="prep-title">出发前确认</span>
+            <el-tag
+              size="small"
+              :type="hubPrepDone === PREP_TOTAL ? 'success' : 'warning'"
+              effect="plain"
+            >
+              {{ hubPrepDone }}/{{ PREP_TOTAL }}
+            </el-tag>
+          </div>
+          <div class="muted small prep-tip">
+            决定「去不去」的三项第一次聊就问；决定「去了值不值」的三项约面后再问。
+          </div>
+          <el-checkbox
+            v-for="item in PREP_CHECKLIST_ITEMS"
+            :key="item.key"
+            class="prep-item"
+            :model-value="hubRow.prepChecklist.includes(item.key)"
+            :disabled="prepSaving"
+            @change="togglePrep(item.key)"
+          >
+            <span class="prep-label">{{ item.label }}</span>
+            <span class="prep-ask muted">{{ prepAsk(item) }}</span>
+          </el-checkbox>
+        </div>
+
         <div class="hub-actions">
           <el-button @click="openChat(hubRow)">话术 / 聊天</el-button>
           <el-button @click="openKit(hubRow)">定制材料</el-button>
@@ -1462,6 +1542,52 @@ onMounted(async () => {
 
 .hub-form {
   margin-bottom: 6px;
+}
+
+.prep {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+}
+
+.prep-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.prep-title {
+  font-weight: 600;
+}
+
+.prep-tip {
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+
+.prep-item {
+  display: flex;
+  align-items: flex-start;
+  height: auto;
+  margin: 0 0 6px;
+  white-space: normal;
+}
+
+.prep-item :deep(.el-checkbox__label) {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.prep-label {
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+
+.prep-ask {
+  font-size: 12px;
 }
 
 .hub-actions {

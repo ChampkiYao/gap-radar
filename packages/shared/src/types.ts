@@ -550,6 +550,9 @@ export type ApplicationStatus =
 /** 投递分层：侦察 / 试水 / 正式。 */
 export type ApplicationTier = 'recon' | 'trial' | 'formal';
 
+/** 出发前确认清单项；文案在 constants.ts 的 PREP_CHECKLIST_ITEMS。 */
+export type PrepChecklistKey = 'salary' | 'location' | 'process' | 'reason' | 'team' | 'format';
+
 /** 目标公司（一次性资源，准备好再投）。 */
 export interface TargetCompany {
   name: string;
@@ -569,6 +572,8 @@ export interface Application {
   referralContact: string;
   referralStatus: '' | 'requested' | 'submitted' | 'interview';
   referralNote: string;
+  /** 出发前确认清单：已问清的项（对应 PREP_CHECKLIST_ITEMS）。 */
+  prepChecklist: PrepChecklistKey[];
   updatedAt: string;
   job: {
     title: string;

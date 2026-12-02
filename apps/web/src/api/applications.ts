@@ -5,6 +5,7 @@ import type {
   ApplicationStats,
   ApplicationStatus,
   ApplicationTier,
+  PrepChecklistKey,
 } from '@gap/shared';
 import { get, post, request } from './client';
 
@@ -17,6 +18,7 @@ export interface ApplicationPatch {
   referralContact?: string;
   referralStatus?: '' | 'requested' | 'submitted' | 'interview';
   referralNote?: string;
+  prepChecklist?: PrepChecklistKey[];
 }
 
 export function fetchApplications(status?: ApplicationStatus): Promise<Application[]> {

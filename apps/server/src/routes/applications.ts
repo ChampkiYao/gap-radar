@@ -2,6 +2,7 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
+import { PREP_CHECKLIST_KEYS } from '@gap/shared';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import {
@@ -35,6 +36,7 @@ const bodySchema = z.object({
   referralContact: z.string().max(100).optional(),
   referralStatus: z.enum(['', 'requested', 'submitted', 'interview']).optional(),
   referralNote: z.string().max(1000).optional(),
+  prepChecklist: z.array(z.enum(PREP_CHECKLIST_KEYS)).max(PREP_CHECKLIST_KEYS.length).optional(),
 });
 
 /** GET /api/applications?status= */

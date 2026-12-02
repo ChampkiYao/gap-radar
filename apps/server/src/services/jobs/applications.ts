@@ -12,7 +12,9 @@ import type {
   ApplicationStats,
   ApplicationStatus,
   ApplicationTier,
+  PrepChecklistKey,
 } from '@gap/shared';
+import { PREP_CHECKLIST_KEYS } from '@gap/shared';
 import type { Db } from '../../db/client';
 import { notFound } from '../../lib/errors';
 
@@ -36,6 +38,7 @@ interface ApplicationRow {
   referral_contact: string;
   referral_status: string;
   referral_note: string;
+  prep_checklist_json: string;
   updated_at: string;
   title: string;
   company: string;
@@ -48,7 +51,8 @@ interface ApplicationRow {
 
 const SELECT = `
   select a.job_id, a.status, a.tier, a.applied_at, a.follow_up_at, a.note,
-         a.referral_contact, a.referral_status, a.referral_note, a.updated_at,
+         a.referral_contact, a.referral_status, a.referral_note, a.prep_checklist_json,
+         a.updated_at,
          j.title, j.company, j.city, j.salary_text, j.source, j.archived_at,
          (select max(m.score) from matches m where m.job_id = a.job_id) as best_score
   from applications a join jobs j on j.id = a.job_id
@@ -60,6 +64,32 @@ function toStatus(value: string): ApplicationStatus {
 
 function toTier(value: string | undefined): ApplicationTier {
   return value === 'recon' || value === 'trial' ? value : 'formal';
+}
+
+/**
+ * 解析清单 JSON：只认 PREP_CHECKLIST_ITEMS 里的 key，顺序无关、去重。
+ * 库里的坏数据（手改、旧版本）不报错，直接忽略。
+ */
+function parsePrepChecklist(raw: string): PrepChecklistKey[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw || '[]');
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+
+  const keys: PrepChecklistKey[] = [];
+  for (const item of parsed) {
+    if (
+      typeof item === 'string' &&
+      PREP_CHECKLIST_KEYS.includes(item as PrepChecklistKey) &&
+      !keys.includes(item as PrepChecklistKey)
+    ) {
+      keys.push(item as PrepChecklistKey);
+    }
+  }
+  return keys;
 }
 
 function mapRow(row: ApplicationRow): Application {
@@ -78,6 +108,7 @@ function mapRow(row: ApplicationRow): Application {
         ? row.referral_status
         : '',
     referralNote: row.referral_note,
+    prepChecklist: parsePrepChecklist(row.prep_checklist_json),
     updatedAt: row.updated_at,
     job: {
       title: row.title,
@@ -104,6 +135,7 @@ export function upsertApplication(
     referralContact?: string;
     referralStatus?: '' | 'requested' | 'submitted' | 'interview';
     referralNote?: string;
+    prepChecklist?: PrepChecklistKey[];
   },
 ): Application {
   const job = db.prepare('select id from jobs where id = ?').get(jobId) as
@@ -121,6 +153,7 @@ export function upsertApplication(
         referral_contact: string;
         referral_status: string;
         referral_note: string;
+        prep_checklist_json: string;
       }
     | undefined;
 
@@ -131,15 +164,18 @@ export function upsertApplication(
     patch.appliedAt ??
     existing?.applied_at ??
     (status === 'todo' ? '' : status === 'applied' || status === 'read' ? now : now);
+  const prepChecklistJson = JSON.stringify(
+    patch.prepChecklist ?? parsePrepChecklist(existing?.prep_checklist_json ?? '[]'),
+  );
 
   db.prepare(
     `insert into applications (
        job_id, status, tier, applied_at, follow_up_at, note,
-       referral_contact, referral_status, referral_note, updated_at
+       referral_contact, referral_status, referral_note, prep_checklist_json, updated_at
      )
      values (
        @jobId, @status, @tier, @appliedAt, @followUpAt, @note,
-       @referralContact, @referralStatus, @referralNote, @updatedAt
+       @referralContact, @referralStatus, @referralNote, @prepChecklistJson, @updatedAt
      )
      on conflict (job_id) do update set
        status = excluded.status,
@@ -150,6 +186,7 @@ export function upsertApplication(
        referral_contact = excluded.referral_contact,
        referral_status = excluded.referral_status,
        referral_note = excluded.referral_note,
+       prep_checklist_json = excluded.prep_checklist_json,
        updated_at = excluded.updated_at`,
   ).run({
     jobId,
@@ -161,6 +198,7 @@ export function upsertApplication(
     referralContact: patch.referralContact ?? existing?.referral_contact ?? '',
     referralStatus: patch.referralStatus ?? existing?.referral_status ?? '',
     referralNote: patch.referralNote ?? existing?.referral_note ?? '',
+    prepChecklistJson,
     updatedAt: now,
   });
 

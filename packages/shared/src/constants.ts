@@ -4,7 +4,7 @@
  * 这些数字是产品的「旋钮」，集中放一处，改完前后端与报告一起生效。
  */
 
-import type { LearnCost } from './types';
+import type { LearnCost, PrepChecklistKey } from './types';
 
 /** 四项子分权重，必须和为 1。 */
 export const SCORE_WEIGHTS = {
@@ -234,3 +234,58 @@ export function computeBusinessTags(input: {
     BUSINESS_TAG_KEYWORDS[tag].some((keyword) => haystack.includes(keyword.toLowerCase())),
   );
 }
+
+// ---- 出发前确认清单 ----
+
+/**
+ * 面试前该先问清的事：决定「去不去」的三项在第一次沟通就问，
+ * 决定「去了值不值」的三项等对方有兴趣再问。
+ */
+export const PREP_CHECKLIST_ITEMS = [
+  {
+    key: 'salary',
+    label: '薪资预算',
+    ask: '预算区间是否覆盖你的目标？差太多就别跑一趟',
+    phase: 'chat',
+  },
+  {
+    key: 'location',
+    label: '办公地点',
+    ask: '日常在哪上班？是否出差 / 驻场？',
+    phase: 'chat',
+  },
+  {
+    key: 'process',
+    label: '流程与反馈',
+    ask: '一共几轮？大概什么时候给结果？',
+    phase: 'chat',
+  },
+  {
+    key: 'reason',
+    label: '招聘原因',
+    ask: '新增还是替补？这个岗位之前有人吗？',
+    phase: 'later',
+  },
+  {
+    key: 'team',
+    label: '团队与职责',
+    ask: '前端几个人？汇报给谁？要不要对接投放 / 甲方？',
+    phase: 'later',
+  },
+  {
+    key: 'format',
+    label: '面试形式',
+    ask: '有作业或完整方案吗？方案会不会用于实际业务？',
+    phase: 'later',
+  },
+] as const satisfies ReadonlyArray<{
+  key: PrepChecklistKey;
+  label: string;
+  ask: string;
+  phase: 'chat' | 'later';
+}>;
+
+/** 清单项顺序（校验与去重时用）。 */
+export const PREP_CHECKLIST_KEYS: readonly PrepChecklistKey[] = PREP_CHECKLIST_ITEMS.map(
+  (item) => item.key,
+);
