@@ -27,6 +27,8 @@ const SYSTEM_PROMPT = `你是资深前端技术面试官兼简历顾问。基于
 }
 
 规则：
+- 求职方向是唯一的目标定位：目标岗位与缺口技能只是某个批次的参考样本，可能包含不在求职方向内的岗位；不得据此建议转赛道、改定位或补与该方向无关的技术栈。
+- 所有建议必须优先服务求职方向；方向未设置时，按简历自身最长的经历对齐。
 - 所有建议必须基于给定信息，不编造经历。
 - 改写示例要保留原项目事实，只调整表达与结构。
 - 不要输出 markdown 代码块。`;
@@ -129,15 +131,27 @@ export async function generateResumeAdvice(
 
   const settings = getLlmSettings(db);
   const direction = getProfileSettings(db).targetDirections;
+  const batchJobCount = analysisId
+    ? ((db.prepare('select job_count from analysis where id = ?').get(analysisId) as
+        | { job_count: number }
+        | undefined)?.job_count ?? 0)
+    : 0;
+
   const messages = [
     { role: 'system' as const, content: SYSTEM_PROMPT },
     {
       role: 'user' as const,
       content: [
+        direction
+          ? `===== 求职方向（唯一目标定位）=====\n${direction}\n所有建议必须优先服务这个方向。`
+          : '===== 求职方向 =====\n（未设置，按简历自身对齐）',
         `===== 简历 =====\n${resumeText}`,
-        direction ? `===== 求职方向 =====\n${direction}（建议优先服务这个方向，不要建议转无关赛道）` : '',
-        targets.length > 0 ? `===== 目标岗位（按匹配度）=====\n${targets.join('\n')}` : '',
-        gaps.length > 0 ? `===== 高频缺口技能 =====\n${gaps.join('、')}` : '',
+        targets.length > 0
+          ? `===== 目标岗位样本（批次共 ${batchJobCount} 个岗位，取分数前 5）=====\n${targets.join('\n')}\n只是样本，可能包含不在求职方向内的岗位。`
+          : '',
+        gaps.length > 0
+          ? `===== 高频缺口技能（该批次统计）=====\n${gaps.join('、')}\n只是该批次样本的统计，不代表求职方向。`
+          : '',
       ]
         .filter(Boolean)
         .join('\n\n'),

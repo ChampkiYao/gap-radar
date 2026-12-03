@@ -140,6 +140,40 @@ const adviceLoading = ref(false);
 const advice = ref<ResumeAdvice | null>(null);
 const analyses = ref<AnalysisDetail[]>([]);
 
+/**
+ * 建议参考的批次：默认取「岗位数最多的已完成批次」。
+ * 单岗/小批次（<5 个岗位）通常是试算，不参与默认，避免把某个 Java 岗当成求职方向。
+ */
+const MIN_ADVICE_BATCH = 5;
+const adviceBatchId = ref('');
+const adviceBatchOptions = computed(() =>
+  [...analyses.value]
+    .sort((a, b) => b.jobCount - a.jobCount || b.createdAt.localeCompare(a.createdAt))
+    .map((item) => ({
+      id: item.id,
+      label: `${new Date(item.createdAt).toLocaleDateString('zh-CN')} · ${item.jobCount} 个岗位`,
+    })),
+);
+
+function pickAdviceBatch(): string {
+  const done = analyses.value.filter((item) => item.status === 'done');
+  if (done.length === 0) return '';
+
+  const meaningful = done.filter((item) => item.jobCount >= MIN_ADVICE_BATCH);
+  const pool = meaningful.length > 0 ? meaningful : done;
+  return (
+    [...pool].sort((a, b) => b.jobCount - a.jobCount || b.createdAt.localeCompare(a.createdAt))[0]
+      ?.id ?? ''
+  );
+}
+
+function batchLabel(id: string | null): string {
+  if (!id) return '未参考批次';
+  const hit = analyses.value.find((item) => item.id === id);
+  if (!hit) return '批次已删除';
+  return `${new Date(hit.createdAt).toLocaleDateString('zh-CN')} · ${hit.jobCount} 个岗位`;
+}
+
 const form = reactive<ResumeForm>(blankForm());
 
 const activeId = computed(() => resumes.value.find((item) => item.isActive)?.id ?? null);
@@ -405,6 +439,7 @@ async function openAdvice(): Promise<void> {
   adviceLoading.value = true;
   try {
     analyses.value = (await fetchAnalyses()).filter((item) => item.status === 'done');
+    adviceBatchId.value = pickAdviceBatch();
 
     try {
       advice.value = await fetchResumeAdvice(editingId.value);
@@ -416,13 +451,13 @@ async function openAdvice(): Promise<void> {
   }
 }
 
-/** 生成（或重新生成）建议；带上最近一个已完成批次做针对性分析。 */
+/** 生成（或重新生成）建议；默认参考岗位数最多的已完成批次。 */
 async function runAdvice(): Promise<void> {
   if (!editingId.value) return;
 
   adviceLoading.value = true;
   try {
-    const analysisId = analyses.value[0]?.id ?? null;
+    const analysisId = adviceBatchId.value || null;
     advice.value = await generateResumeAdvice(editingId.value, analysisId);
     ElMessage.success('建议已生成');
   } catch (error) {
@@ -654,6 +689,20 @@ async function runAdvice(): Promise<void> {
     </el-card>
 
     <el-dialog v-model="adviceVisible" title="简历优化建议" width="760px">
+      <div class="advice-batch">
+        <span class="muted small">参考批次</span>
+        <el-select v-model="adviceBatchId" size="small" style="width: 240px" placeholder="不参考批次">
+          <el-option label="不参考批次（只看简历与求职方向）" value="" />
+          <el-option
+            v-for="item in adviceBatchOptions"
+            :key="item.id"
+            :label="item.label"
+            :value="item.id"
+          />
+        </el-select>
+        <span class="muted small">只补充岗位与缺口，不改变求职方向</span>
+      </div>
+
       <div v-if="adviceLoading" class="advice-loading">正在分析（约 5-15 秒）…</div>
 
       <template v-else-if="advice">
@@ -663,6 +712,7 @@ async function runAdvice(): Promise<void> {
             <div class="advice-summary">{{ advice.overall.summary }}</div>
             <div class="muted small">
               生成于 {{ new Date(advice.createdAt).toLocaleString('zh-CN', { hour12: false }) }}
+              · 参考：{{ batchLabel(advice.analysisId) }}
             </div>
           </div>
         </div>
@@ -882,6 +932,13 @@ async function runAdvice(): Promise<void> {
   gap: 8px;
   margin-bottom: 8px;
   align-items: center;
+}
+
+.advice-batch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .advice-loading {
