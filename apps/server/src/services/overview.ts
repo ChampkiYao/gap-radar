@@ -3,8 +3,13 @@
  */
 
 import type { OverviewData } from '@gap/shared';
-import { gapReportPayloadSchema } from '@gap/shared';
 import type { Db } from '../db/client';
+import { buildGapPayload } from './gap/aggregate';
+import { collectGlobalGapInput } from './gap/global';
+import { resolveLearnCostsSync } from './gap/learn-cost';
+import { canonicalizeSkill } from './gap/skill-canonical';
+import { buildSkillTransfers } from './gap/transfer';
+import { getActiveResume } from './resume/store';
 
 export function buildOverview(db: Db): OverviewData {
   const jobs = db
@@ -29,23 +34,45 @@ export function buildOverview(db: Db): OverviewData {
     | { analyses: number; matched_jobs: number; avg_score: number | null; cost_usd: number }
     | undefined;
 
-  const gapRow = db
-    .prepare('select payload_json from gap_reports order by created_at desc limit 1')
-    .get() as { payload_json: string } | undefined;
-
+  // 与「缺口报告 → 全部批次」共用同一份口径：按岗位取历史最高分那次匹配，
+  // 不再看「最近一份报告属于哪个批次」，否则单岗试算的报告会把首页结论带偏。
+  // 学习成本只查内置表（不调 LLM），未知技能按默认中等成本，首页不值得为此花钱。
   let gaps: OverviewData['gaps'] = [];
-  if (gapRow) {
-    try {
-      const parsed = gapReportPayloadSchema.parse(JSON.parse(gapRow.payload_json));
-      gaps = parsed.gaps.slice(0, 5).map((gap) => ({
-        skill: gap.skill,
-        rate: gap.rate,
-        priority: gap.priority,
-        tier: gap.tier,
-      }));
-    } catch {
-      gaps = [];
-    }
+  try {
+    const input = collectGlobalGapInput(db);
+    const skills = [
+      ...new Set(
+        input.matches
+          .flatMap((match) => match.missingSkills)
+          .map((raw) => canonicalizeSkill(raw)?.display)
+          .filter((value): value is string => typeof value === 'string'),
+      ),
+    ];
+    const learnCosts = resolveLearnCostsSync(db, skills);
+
+    const resume = getActiveResume(db);
+    const transfers = buildSkillTransfers({
+      resumeSkillNames: resume?.skills ?? [],
+      gapSkills: skills,
+      learnCosts,
+    });
+
+    const payload = buildGapPayload(input.matches, input.jobs, {
+      jobCount: input.jobCount,
+      costUsd: 0,
+      learnCosts,
+      transfers,
+      ignoreSalaryLift: true,
+    });
+    gaps = payload.gaps.slice(0, 5).map((gap) => ({
+      skill: gap.skill,
+      rate: gap.rate,
+      priority: gap.priority,
+      tier: gap.tier,
+    }));
+  } catch {
+    // 还没跑过匹配：首页保持空
+    gaps = [];
   }
 
   const crawl = db

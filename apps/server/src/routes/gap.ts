@@ -12,7 +12,9 @@ import type { GapReport } from '@gap/shared';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { buildGapPayload } from '../services/gap/aggregate';
-import { generateGapForAnalysis, gapKeywordClause } from '../services/gap/generate';
+import { generateGapForAnalysis } from '../services/gap/generate';
+import { collectGlobalGapInput } from '../services/gap/global';
+import type { GlobalGapInput } from '../services/gap/global';
 import { resolveLearnCosts } from '../services/gap/learn-cost';
 import { buildGapMarkdown } from '../services/gap/markdown';
 import { canonicalizeSkill } from '../services/gap/skill-canonical';
@@ -21,30 +23,12 @@ import { getActiveResume } from '../services/resume/store';
 
 export const gapRouter: Router = Router();
 
-interface MatchRow {
-  job_id: number;
-  score: number;
-  missing_skills_json: string;
-  salary_max: number | null;
-  title: string;
-  company: string;
-}
-
 interface ReportRow {
   id: number;
   analysis_id: string;
   created_at: string;
   payload_json: string;
   algo_version: string;
-}
-
-function parseMissing(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
 }
 
 /** 行 → GapReport。 */
@@ -68,51 +52,14 @@ gapRouter.get('/gap/global', async (req, res) => {
     .safeParse(req.query);
   if (!parsed.success) throw badRequest('keyword 不合法', parsed.error.issues);
 
-  const filter = gapKeywordClause(parsed.data.keyword);
-
-  const rows = db
-    .prepare(
-      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company
-       from matches m join jobs j on j.id = m.job_id
-       where j.archived_at = ''${filter.sql}
-         and m.score = (select max(m2.score) from matches m2 where m2.job_id = m.job_id)`,
-    )
-    .all(...filter.params) as unknown as MatchRow[];
-
-  const seen = new Set<number>();
-  const unique = rows.filter((row) => {
-    if (seen.has(row.job_id)) return false;
-    seen.add(row.job_id);
-    return true;
-  });
-
-  if (unique.length === 0) {
+  let input: GlobalGapInput;
+  try {
+    input = collectGlobalGapInput(db, parsed.data.keyword);
+  } catch {
     throw badRequest('还没有任何匹配结果，先去「匹配工作台」跑一轮');
   }
 
-  // 全局池子里混着不同方向（前端/AI/销售），只留出现 ≥3 次的需求，
-  // 避免长尾冷门词把排名搅乱；按批次看时不做这个过滤。
-  const freq = new Map<string, number>();
-  for (const row of unique) {
-    for (const skill of parseMissing(row.missing_skills_json)) {
-      freq.set(skill, (freq.get(skill) ?? 0) + 1);
-    }
-  }
-
-  const matches = unique.map((row) => ({
-    jobId: row.job_id,
-    score: row.score,
-    missingSkills: parseMissing(row.missing_skills_json).filter(
-      (skill) => (freq.get(skill) ?? 0) >= 3,
-    ),
-  }));
-
-  const jobs = new Map(
-    unique.map((row) => [
-      row.job_id,
-      { id: row.job_id, title: row.title, company: row.company, salaryMax: row.salary_max },
-    ]),
-  );
+  const { matches, jobs, jobCount } = input;
 
   const skills = [
     ...new Set(
@@ -132,7 +79,7 @@ gapRouter.get('/gap/global', async (req, res) => {
   });
 
   const payload = buildGapPayload(matches, jobs, {
-    jobCount: jobs.size,
+    jobCount,
     costUsd: 0,
     learnCosts,
     transfers,

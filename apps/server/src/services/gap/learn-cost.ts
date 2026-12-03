@@ -77,6 +77,34 @@ function parseCosts(raw: string, batch: Array<{ key: string; display: string }>)
 }
 
 /**
+ * 同步版本：只查内置表与缓存，不调 LLM。
+ *
+ * 首页概览这类每次加载都要算的地方用它——为了一个未知技能去要一次模型调用不值得，
+ * 缓存里有就用缓存（报告生成时写进去的），没有按默认中等成本。
+ */
+export function resolveLearnCostsSync(db: Db, skills: string[]): Map<string, LearnCost> {
+  const resolved = new Map<string, LearnCost>();
+  const seen = new Set<string>();
+
+  for (const skill of skills) {
+    const key = normalizeSkillName(skill);
+    if (key.length === 0 || seen.has(key)) continue;
+    seen.add(key);
+
+    const fromTable = lookupLearnCost(skill);
+    if (fromTable !== null) {
+      resolved.set(key, fromTable);
+      continue;
+    }
+
+    const cached = readCostCache(db, key);
+    resolved.set(key, cached ?? DEFAULT_LEARN_COST);
+  }
+
+  return resolved;
+}
+
+/**
  * 批量解析技能学习成本。
  *
  * 表里有的直接给；没有的先查缓存；还没有的攒成一批问模型（失败就按默认 2）。

@@ -34,6 +34,9 @@ import { fetchJobs } from '@/api/jobs';
 
 const resumes = ref<Resume[]>([]);
 const history = ref<AnalysisDetail[]>([]);
+
+/** 单岗/小批次是「匹配这个岗位看看」的试算，默认不挂到工作台，避免只剩 1 条结果。 */
+const MIN_BATCH_JOBS = 5;
 const selectedResumeId = ref('');
 const onlyUnmatched = ref(true);
 const unmatchedCount = ref(0);
@@ -211,11 +214,12 @@ async function loadResumes(): Promise<void> {
 async function loadHistory(): Promise<void> {
   try {
     history.value = await fetchAnalyses();
-    const latest = history.value[0];
-    if (latest) {
-      await attach(latest.id);
-      if (latest.status === 'running' || latest.status === 'pending') startPolling();
-      else items.value = (await fetchMatches(latest.id)).items;
+    const preferred =
+      history.value.find((item) => item.jobCount >= MIN_BATCH_JOBS) ?? history.value[0];
+    if (preferred) {
+      await attach(preferred.id);
+      if (preferred.status === 'running' || preferred.status === 'pending') startPolling();
+      else items.value = (await fetchMatches(preferred.id)).items;
     }
   } catch {
     // 历史加载失败不影响开新批次
@@ -481,7 +485,7 @@ function statusText(status: AnalysisDetail['status']): string {
           <el-option
             v-for="item in history"
             :key="item.id"
-            :label="`${new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false })} · ${statusText(item.status)} · ${item.jobCount} 岗`"
+            :label="`${new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false })} · ${statusText(item.status)} · ${item.jobCount} 岗${item.jobCount < MIN_BATCH_JOBS ? '（试算）' : ''}`"
             :value="item.id"
           />
         </el-select>
