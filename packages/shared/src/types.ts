@@ -83,6 +83,11 @@ export interface Resume {
   expectedSalary: string;
   links: string[];
   certificates: string[];
+  /** 上传时的原始简历文件（存在 data/uploads），没有则为空。 */
+  sourceName: string;
+  sourceSize: number;
+  /** 下载地址（有原文件时非空）。 */
+  sourceUrl: string;
   isActive: boolean;
   updatedAt: string;
 }

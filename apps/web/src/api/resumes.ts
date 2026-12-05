@@ -61,6 +61,15 @@ export function updateResume(id: string, payload: ResumePayload): Promise<Resume
   return request<Resume>(`/resumes/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
 }
 
+/** 保存原始简历文件（PDF/DOCX/MD/TXT，≤5MB，覆盖旧文件）。 */
+export async function uploadResumeFile(id: string, file: File): Promise<Resume> {
+  const buffer = await file.arrayBuffer();
+  return post<Resume>(`/resumes/${id}/file`, {
+    fileName: file.name,
+    dataBase64: toBase64(buffer),
+  });
+}
+
 /** 设为当前使用。 */
 export function activateResume(id: string): Promise<Resume> {
   return post<Resume>(`/resumes/${id}/activate`, {});

@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -88,6 +88,10 @@ function migrate(db: Db): void {
   ensureColumn(db, 'resume', 'works_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'resume', 'links_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'resume', 'certificates_json', "TEXT NOT NULL DEFAULT '[]'");
+  // 原始简历文件：上传的 PDF/DOCX 存 data/uploads，便于下载与后续生成
+  ensureColumn(db, 'resume', 'source_path', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'source_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'resume', 'source_size', 'INTEGER NOT NULL DEFAULT 0');
 
   // 状态枚举加过值（waiting_login），SQLite 的 CHECK 约束改不了，只能重建表
   ensureCrawlStatusConstraint(db);

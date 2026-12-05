@@ -7,7 +7,16 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { AnalysisDetail, Material, MaterialKind, Resume, ResumeAdvice, ResumeDraft } from '@gap/shared';
+import type {
+  AnalysisDetail,
+  JobListItem,
+  Material,
+  MaterialKind,
+  Resume,
+  ResumeAdvice,
+  ResumeDraft,
+  ResumeVariant,
+} from '@gap/shared';
 import {
   activateResume,
   createResume,
@@ -15,8 +24,11 @@ import {
   fetchResumes,
   parseResumeFile,
   updateResume,
+  uploadResumeFile,
 } from '@/api/resumes';
+import { fetchJobs } from '@/api/jobs';
 import { fetchAnalyses } from '@/api/analyses';
+import { generateResumeKit, resumeKitPrintUrl } from '@/api/resume-kit';
 import { fetchResumeAdvice, generateResumeAdvice } from '@/api/resume-advice';
 import { deleteMaterial, fetchMaterials, uploadMaterial } from '@/api/materials';
 
@@ -58,6 +70,15 @@ const loading = ref(false);
 const saving = ref(false);
 const uploading = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+/** 导入后待保存的原始文件：保存简历时一起落盘。 */
+const pendingFile = ref<File | null>(null);
+/** 给已保存简历换原文件（不重新解析，只替换附件）。 */
+const sourceInput = ref<HTMLInputElement | null>(null);
+const replacingSource = ref(false);
+
+const currentResume = computed(
+  () => resumes.value.find((item) => item.id === editingId.value) ?? null,
+);
 
 /** 材料库（作品/证书/推荐信）。 */
 const materials = ref<Material[]>([]);
@@ -287,11 +308,13 @@ async function load(): Promise<void> {
 
 function select(resume: Resume): void {
   editingId.value = resume.id;
+  pendingFile.value = null;
   fillForm(resume);
 }
 
 function createNew(): void {
   editingId.value = null;
+  pendingFile.value = null;
   Object.assign(form, blankForm());
 }
 
@@ -345,6 +368,7 @@ async function onFileChange(event: Event): Promise<void> {
   uploading.value = true;
   try {
     const draft = await parseResumeFile(file);
+    pendingFile.value = file;
     applyDraft(draft, file.name);
     ElMessage.success('已解析成草稿，请核对后点「保存」');
   } catch (error) {
@@ -399,14 +423,95 @@ async function save(): Promise<void> {
       ? await updateResume(editingId.value, toPayload())
       : await createResume(toPayload());
 
+    const file = pendingFile.value;
+    if (file) {
+      await uploadResumeFile(saved.id, file);
+      pendingFile.value = null;
+    }
+
     editingId.value = saved.id;
-    ElMessage.success('已保存');
+    ElMessage.success(file ? '已保存（含原始简历文件）' : '已保存');
     await load();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存失败');
   } finally {
     saving.value = false;
   }
+}
+
+/** 已保存简历换原始文件：只替换附件，不重新解析、不动表单。 */
+async function onReplaceSource(event: Event): Promise<void> {
+  const target = event.target as HTMLInputElement;
+  const file = target.files?.[0];
+  target.value = '';
+  if (!file) return;
+  if (!editingId.value) {
+    ElMessage.warning('先保存简历，再替换原始文件');
+    return;
+  }
+
+  replacingSource.value = true;
+  try {
+    await uploadResumeFile(editingId.value, file);
+    await load();
+    ElMessage.success('原始简历文件已更新');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '上传失败');
+  } finally {
+    replacingSource.value = false;
+  }
+}
+
+/** 定制简历：选岗位 → 按岗位重写摘要/要点 → 打开打印页另存 PDF。 */
+const kitVisible = ref(false);
+const kitQuery = ref('');
+const kitJobs = ref<JobListItem[]>([]);
+const kitJobId = ref<number | null>(null);
+const kitLoading = ref(false);
+const kit = ref<ResumeVariant | null>(null);
+
+async function searchKitJobs(): Promise<void> {
+  kitLoading.value = true;
+  try {
+    const page = await fetchJobs({ q: kitQuery.value, page: 1, pageSize: 10, sort: 'score_desc' });
+    kitJobs.value = page.items;
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '搜岗位失败');
+  } finally {
+    kitLoading.value = false;
+  }
+}
+
+function openKit(): void {
+  if (!editingId.value) {
+    ElMessage.warning('先保存简历，再生成定制版');
+    return;
+  }
+  kitVisible.value = true;
+  kit.value = null;
+  void searchKitJobs();
+}
+
+async function runKit(): Promise<void> {
+  if (!kitJobId.value || !editingId.value) {
+    ElMessage.warning('先选一个岗位');
+    return;
+  }
+
+  kitLoading.value = true;
+  try {
+    kit.value = await generateResumeKit(kitJobId.value, editingId.value);
+    ElMessage.success('定制稿已生成，可以打开打印页另存 PDF');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '生成失败');
+  } finally {
+    kitLoading.value = false;
+  }
+}
+
+function openKitPrint(): void {
+  if (!kitJobId.value || !editingId.value) return;
+  window.open(resumeKitPrintUrl(kitJobId.value, editingId.value), '_blank');
 }
 
 async function activate(): Promise<void> {
@@ -475,6 +580,7 @@ async function runAdvice(): Promise<void> {
       <el-tag v-if="activeId" type="success" effect="plain">已有一份启用中</el-tag>
       <div class="head-actions">
         <el-button :loading="adviceLoading" @click="openAdvice">AI 优化建议</el-button>
+        <el-button @click="openKit">定制简历</el-button>
         <el-button :loading="uploading" @click="fileInput?.click()">上传简历文件</el-button>
         <input
           ref="fileInput"
@@ -527,6 +633,32 @@ async function runAdvice(): Promise<void> {
               </el-button>
             </div>
           </template>
+
+          <div v-if="editingId" class="source-row">
+            <span class="muted">原始文件：</span>
+            <template v-if="currentResume?.sourceUrl">
+              <a :href="currentResume.sourceUrl" target="_blank" rel="noreferrer">
+                {{ currentResume.sourceName }}
+              </a>
+              <span class="muted small">（{{ sizeText(currentResume.sourceSize) }}）</span>
+              <el-button text type="primary" :loading="replacingSource" @click="sourceInput?.click()">
+                重新上传
+              </el-button>
+            </template>
+            <template v-else>
+              <span class="muted small">还没存原始 PDF</span>
+              <el-button text type="primary" :loading="replacingSource" @click="sourceInput?.click()">
+                上传原始文件
+              </el-button>
+            </template>
+            <input
+              ref="sourceInput"
+              type="file"
+              accept=".pdf,.doc,.docx,.md,.markdown,.txt"
+              hidden
+              @change="onReplaceSource"
+            >
+          </div>
 
           <el-form label-width="90px" label-position="left">
             <el-form-item label="名称" required>
@@ -792,6 +924,59 @@ async function runAdvice(): Promise<void> {
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="kitVisible" title="定制简历 · 按岗位重写" width="680px">
+      <div class="kit-toolbar">
+        <el-input
+          v-model="kitQuery"
+          placeholder="搜岗位：公司 / 标题 / 关键词"
+          clearable
+          style="width: 320px"
+          @keyup.enter="searchKitJobs"
+        />
+        <el-button :loading="kitLoading" @click="searchKitJobs">搜索</el-button>
+      </div>
+
+      <el-select
+        v-model="kitJobId"
+        filterable
+        placeholder="选一个目标岗位"
+        style="width: 100%"
+        @change="kit = null"
+      >
+        <el-option
+          v-for="job in kitJobs"
+          :key="job.id"
+          :label="`${job.title} · ${job.company}（${job.salaryText || '薪资未标'}）`"
+          :value="job.id"
+        />
+      </el-select>
+
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="基于当前简历内容，按岗位重写摘要与要点；打印页直接「另存为 PDF」，不用手动改。"
+        class="kit-alert"
+      />
+
+      <div v-if="kit" class="kit-result">
+        <div class="section-label">个人摘要</div>
+        <p class="kit-text">{{ kit.summaryMd }}</p>
+        <div class="section-label">核心要点</div>
+        <ul class="advice-list">
+          <li v-for="item in kit.bullets" :key="item">{{ item }}</li>
+        </ul>
+      </div>
+
+      <template #footer>
+        <el-button @click="kitVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="kitLoading" @click="runKit">
+          {{ kit ? '重新生成' : '生成定制稿' }}
+        </el-button>
+        <el-button v-if="kit" type="success" @click="openKitPrint">打开打印页（另存 PDF）</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -939,6 +1124,32 @@ async function runAdvice(): Promise<void> {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.kit-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.kit-alert {
+  margin: 12px 0;
+}
+
+.kit-result {
+  margin-top: 4px;
+}
+
+.kit-text {
+  margin: 4px 0 10px;
+  white-space: pre-wrap;
 }
 
 .advice-loading {

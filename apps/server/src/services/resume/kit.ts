@@ -183,7 +183,14 @@ function escapeHtml(value: string): string {
 /** 可打印的 HTML（A4，浏览器另存为 PDF）。 */
 export function renderKitHtml(job: Job, resume: Resume, variant: ResumeVariant): string {
   const bullets = variant.bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
-  const skills = resume.skills.map((skill) => `<span class="skill">${escapeHtml(skill)}</span>`).join('');
+  // 技能按 JD 命中优先排序：招聘方一眼能看到相关技能，不改变技能本身。
+  const jd = `${job.title} ${job.jdText}`.toLowerCase();
+  const orderedSkills = [...resume.skills].sort(
+    (a, b) => Number(jd.includes(b.toLowerCase())) - Number(jd.includes(a.toLowerCase())),
+  );
+  const skills = orderedSkills
+    .map((skill) => `<span class="skill">${escapeHtml(skill)}</span>`)
+    .join('');
   const works = resume.works
     .map(
       (work) => `
@@ -262,6 +269,9 @@ export function renderKitHtml(job: Job, resume: Resume, variant: ResumeVariant):
 
     <h2>教育</h2>
     <div>${escapeHtml([resume.school, resume.major, resume.degree].filter(Boolean).join(' · ') || '未填写')}</div>
+
+    ${resume.links.length > 0 ? `<h2>链接</h2><div class="muted">${resume.links.map((item) => escapeHtml(item)).join(' · ')}</div>` : ''}
+    ${resume.certificates.length > 0 ? `<h2>证书</h2><div class="muted">${resume.certificates.map((item) => escapeHtml(item)).join(' · ')}</div>` : ''}
 
     <div class="cover">
       <h2>求职信 · ${escapeHtml(job.company)} · ${escapeHtml(job.title)}</h2>

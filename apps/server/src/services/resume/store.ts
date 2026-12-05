@@ -28,6 +28,9 @@ interface ResumeRow {
   expected_salary: string;
   links_json: string;
   certificates_json: string;
+  source_path: string;
+  source_name: string;
+  source_size: number;
   is_active: number;
   updated_at: string;
 }
@@ -80,6 +83,9 @@ function mapRow(row: ResumeRow): Resume {
     expectedSalary: row.expected_salary,
     links: parseStringArray(row.links_json),
     certificates: parseStringArray(row.certificates_json),
+    sourceName: row.source_name,
+    sourceSize: row.source_size,
+    sourceUrl: row.source_path ? `/api/resumes/${row.id}/file` : '',
     isActive: row.is_active === 1,
     updatedAt: row.updated_at,
   };
