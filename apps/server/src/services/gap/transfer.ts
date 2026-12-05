@@ -20,8 +20,13 @@ const FAMILIES: readonly string[][] = [
   ['java', 'c#', 'csharp', '.net'],
 ];
 
-/** 学习成本打折。 */
-const DISCOUNT: Record<LearnCost, LearnCost> = { 1: 1, 2: 1, 3: 2 };
+/**
+ * 学习成本打折。
+ *
+ * 只跨一档打折：3 个月 → 2 个月；2 个月/一个月的框架不降档（会 Vue 学 React
+ * 仍要一个月，不是一周）；一周内不变。
+ */
+const DISCOUNT: Record<LearnCost, LearnCost> = { 1: 1, 2: 2, 3: 2 };
 
 export interface SkillTransfer {
   /** 简历里已有的那个同类技能（展示名）。 */
@@ -68,7 +73,10 @@ export function buildSkillTransfers(input: {
     if (!from) continue;
 
     const original = input.learnCosts.get(gapNorm) ?? 2;
-    transfers.set(gapNorm, { from, cost: DISCOUNT[original] });
+    const discounted = DISCOUNT[original];
+    if (discounted >= original) continue;
+
+    transfers.set(gapNorm, { from, cost: discounted });
   }
 
   return transfers;

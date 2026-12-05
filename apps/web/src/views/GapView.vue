@@ -7,7 +7,8 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { AnalysisDetail, GapReport, SkillGap, SalaryBucket } from '@gap/shared';
+import type { AnalysisDetail, GapReport, JobBusinessTag, SkillGap, SalaryBucket } from '@gap/shared';
+import { JOB_BUSINESS_TAGS } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
 import {
   downloadGapMarkdown,
@@ -31,6 +32,8 @@ const loading = ref(false);
 const generating = ref(false);
 /** 岗位方向过滤：空 = 全部；「前端 / 全栈」会拆成多个匹配。 */
 const keyword = ref('');
+/** 业务方向过滤（广告投放/游戏/中后台…），比标题关键词更贴近目标市场。 */
+const businessTags = ref<JobBusinessTag[]>([]);
 
 const selectedAnalysis = computed(() =>
   analyses.value.find((item) => item.id === selectedId.value) ?? null,
@@ -110,7 +113,9 @@ async function loadReport(analysisId: string): Promise<void> {
   report.value = null;
   try {
     report.value =
-      analysisId === 'all' ? await fetchGlobalGap(keyword.value) : await fetchGap(analysisId);
+      analysisId === 'all'
+        ? await fetchGlobalGap(keyword.value, businessTags.value)
+        : await fetchGap(analysisId);
   } catch {
     // 还没生成过：保持空状态，等用户点按钮
     report.value = null;
@@ -134,11 +139,18 @@ async function generate(): Promise<void> {
   try {
     report.value =
       selectedId.value === 'all'
-        ? await fetchGlobalGap(keyword.value)
-        : await generateGap(selectedId.value, keyword.value);
+        ? await fetchGlobalGap(keyword.value, businessTags.value)
+        : await generateGap(selectedId.value, keyword.value, businessTags.value);
+
+    const scope = [
+      keyword.value.trim() ? `「${keyword.value.trim()}」` : '',
+      businessTags.value.length > 0 ? `业务方向 ${businessTags.value.join('/')}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     ElMessage.success(
-      keyword.value.trim()
-        ? `已按「${keyword.value.trim()}」重算：${report.value.gaps.length} 个缺口`
+      scope
+        ? `已按 ${scope} 重算：${report.value.gaps.length} 个缺口`
         : `报告已生成：${report.value.gaps.length} 个缺口`,
     );
   } catch (error) {
@@ -154,6 +166,7 @@ const batchSelected = ref<string[]>([]);
 const batchRunning = ref(false);
 const batchResults = ref<RegenerateResult[]>([]);
 const batchKeyword = ref('');
+const batchTags = ref<JobBusinessTag[]>([]);
 
 const doneAnalyses = computed(() => analyses.value.filter((item) => item.status === 'done'));
 const allSelected = computed(
@@ -164,6 +177,7 @@ function openBatch(): void {
   batchSelected.value = doneAnalyses.value.map((item) => item.id);
   batchResults.value = [];
   batchKeyword.value = keyword.value;
+  batchTags.value = [...businessTags.value];
   batchVisible.value = true;
 }
 
@@ -181,7 +195,7 @@ async function runBatch(): Promise<void> {
   batchResults.value = [];
 
   try {
-    const { results } = await regenerateGaps(batchSelected.value, batchKeyword.value);
+    const { results } = await regenerateGaps(batchSelected.value, batchKeyword.value, batchTags.value);
     batchResults.value = results;
 
     const ok = results.filter((item) => item.ok).length;
@@ -264,6 +278,16 @@ function percent(rate: number): string {
           style="width: 260px"
           @keyup.enter="generate"
         />
+        <el-select
+          v-model="businessTags"
+          multiple
+          collapse-tags
+          clearable
+          placeholder="业务方向（留空=全部）"
+          style="width: 200px"
+        >
+          <el-option v-for="tag in JOB_BUSINESS_TAGS" :key="tag" :label="tag" :value="tag" />
+        </el-select>
         <el-button type="primary" :loading="generating" :disabled="!selectedId" @click="generate">
           {{ selectedId === 'all' ? '刷新合并报告' : report ? '重新生成' : '生成报告' }}
         </el-button>
@@ -458,6 +482,17 @@ function percent(rate: number): string {
         clearable
         class="batch-keyword"
       />
+
+      <el-select
+        v-model="batchTags"
+        multiple
+        collapse-tags
+        clearable
+        placeholder="业务方向（留空=全部）"
+        style="width: 100%; margin-bottom: 12px"
+      >
+        <el-option v-for="tag in JOB_BUSINESS_TAGS" :key="tag" :label="tag" :value="tag" />
+      </el-select>
 
       <el-checkbox-group v-model="batchSelected" class="batch-list">
         <el-checkbox

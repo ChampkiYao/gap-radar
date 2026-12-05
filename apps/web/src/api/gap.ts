@@ -2,12 +2,16 @@
  * 缺口报告接口封装（含 Markdown 下载）。
  */
 
-import type { GapReport } from '@gap/shared';
+import type { GapReport, JobBusinessTag } from '@gap/shared';
 import { get, post } from './client';
 
-/** 为某个批次生成报告（keyword 可选：只统计标题匹配的岗位）。 */
-export function generateGap(analysisId: string, keyword = ''): Promise<GapReport> {
-  return post<GapReport>(`/analyses/${analysisId}/gap`, { keyword });
+/** 为某个批次生成报告（keyword / tags 可选：只统计匹配方向的岗位）。 */
+export function generateGap(
+  analysisId: string,
+  keyword = '',
+  tags: JobBusinessTag[] = [],
+): Promise<GapReport> {
+  return post<GapReport>(`/analyses/${analysisId}/gap`, { keyword, tags });
 }
 
 /** 取该批次最近一次生成的报告。 */
@@ -16,9 +20,12 @@ export function fetchGap(analysisId: string): Promise<GapReport> {
 }
 
 /** 全库合并报告（每个岗位取最高分，不落库）。 */
-export function fetchGlobalGap(keyword = ''): Promise<GapReport> {
-  const query = keyword.trim() ? `?keyword=${encodeURIComponent(keyword.trim())}` : '';
-  return get<GapReport>(`/gap/global${query}`);
+export function fetchGlobalGap(keyword = '', tags: JobBusinessTag[] = []): Promise<GapReport> {
+  const params = new URLSearchParams();
+  if (keyword.trim()) params.set('keyword', keyword.trim());
+  if (tags.length > 0) params.set('tags', tags.join(','));
+  const query = params.toString();
+  return get<GapReport>(`/gap/global${query ? `?${query}` : ''}`);
 }
 
 export interface RegenerateResult {
@@ -32,8 +39,9 @@ export interface RegenerateResult {
 export function regenerateGaps(
   analysisIds: string[],
   keyword = '',
+  tags: JobBusinessTag[] = [],
 ): Promise<{ results: RegenerateResult[] }> {
-  return post<{ results: RegenerateResult[] }>('/gap/regenerate', { analysisIds, keyword });
+  return post<{ results: RegenerateResult[] }>('/gap/regenerate', { analysisIds, keyword, tags });
 }
 
 /** 下载 Markdown 文本（前端自己触发下载，避免 window.open 被拦截）。 */

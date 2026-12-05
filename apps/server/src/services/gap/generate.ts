@@ -6,7 +6,8 @@
  */
 
 import { gapReportPayloadSchema } from '@gap/shared';
-import type { GapReport } from '@gap/shared';
+import { computeBusinessTags } from '@gap/shared';
+import type { GapReport, JobBusinessTag } from '@gap/shared';
 import type { Db } from '../../db/client';
 import { badRequest, notFound } from '../../lib/errors';
 import { buildGapPayload } from './aggregate';
@@ -22,6 +23,8 @@ interface MatchRow {
   salary_max: number | null;
   title: string;
   company: string;
+  jd_text: string;
+  skills_json: string;
 }
 
 function parseMissing(raw: string): string[] {
@@ -52,6 +55,7 @@ export async function generateGapForAnalysis(
   db: Db,
   analysisId: string,
   keyword = '',
+  tags: readonly JobBusinessTag[] = [],
 ): Promise<GapReport> {
   const analysis = db
     .prepare('select id, resume_id, job_count, cost_usd from analysis where id = ?')
@@ -65,28 +69,48 @@ export async function generateGapForAnalysis(
 
   const rows = db
     .prepare(
-      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company
+      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company,
+              j.jd_text, j.skills_json
        from matches m join jobs j on j.id = m.job_id
        where m.analysis_id = ? and j.archived_at = ''${filter.sql}`,
     )
     .all(analysis.id, ...filter.params) as unknown as MatchRow[];
 
-  if (rows.length === 0) {
+  // 业务方向过滤：按标题/JD/技能推断标签（广告投放/游戏/中后台…）。
+  const scoped =
+    tags.length === 0
+      ? rows
+      : rows.filter((row) => {
+          const jobTags = computeBusinessTags({
+            title: row.title,
+            jdText: row.jd_text,
+            skills: parseMissing(row.skills_json),
+          });
+          return jobTags.some((tag) => tags.includes(tag));
+        });
+
+  if (scoped.length === 0) {
+    const scope = [
+      keyword ? `标题包含「${keyword}」` : '',
+      tags.length > 0 ? `业务方向为「${tags.join('、')}」` : '',
+    ]
+      .filter(Boolean)
+      .join('、');
     throw badRequest(
-      keyword
-        ? `这个批次里没有标题包含「${keyword}」的未归档岗位`
+      scope
+        ? `这个批次里没有${scope}的未归档岗位`
         : '这个批次没有未归档的匹配结果：先跑匹配，或把归档的岗位恢复',
     );
   }
 
-  const matches = rows.map((row) => ({
+  const matches = scoped.map((row) => ({
     jobId: row.job_id,
     score: row.score,
     missingSkills: parseMissing(row.missing_skills_json),
   }));
 
   const jobs = new Map(
-    rows.map((row) => [
+    scoped.map((row) => [
       row.job_id,
       { id: row.job_id, title: row.title, company: row.company, salaryMax: row.salary_max },
     ]),

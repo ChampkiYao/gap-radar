@@ -9,6 +9,8 @@
  */
 
 import type { Db } from '../../db/client';
+import type { JobBusinessTag } from '@gap/shared';
+import { computeBusinessTags } from '@gap/shared';
 import type { JobInput, MatchInput } from './aggregate';
 import { gapKeywordClause } from './generate';
 
@@ -19,9 +21,11 @@ interface MatchRow {
   salary_max: number | null;
   title: string;
   company: string;
+  jd_text: string;
+  skills_json: string;
 }
 
-function parseMissing(raw: string): string[] {
+function parseStringArray(raw: string): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
@@ -37,20 +41,39 @@ export interface GlobalGapInput {
 }
 
 /** 收集全库合并缺口的原料；一个匹配都没有时抛错，调用方自己决定怎么兜底。 */
-export function collectGlobalGapInput(db: Db, keyword = ''): GlobalGapInput {
+export function collectGlobalGapInput(
+  db: Db,
+  keyword = '',
+  tags: readonly JobBusinessTag[] = [],
+): GlobalGapInput {
   const filter = gapKeywordClause(keyword);
   const rows = db
     .prepare(
-      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company
+      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company,
+              j.jd_text, j.skills_json
        from matches m join jobs j on j.id = m.job_id
        where j.archived_at = ''${filter.sql}
          and m.score = (select max(m2.score) from matches m2 where m2.job_id = m.job_id)`,
     )
     .all(...filter.params) as unknown as MatchRow[];
 
+  // 业务方向过滤：按标题/JD/技能推断标签（广告投放/游戏/中后台…），
+  // 比「标题 LIKE 前端」更贴近「我的目标市场」。
+  const scoped =
+    tags.length === 0
+      ? rows
+      : rows.filter((row) => {
+          const jobTags = computeBusinessTags({
+            title: row.title,
+            jdText: row.jd_text,
+            skills: parseStringArray(row.skills_json),
+          });
+          return jobTags.some((tag) => tags.includes(tag));
+        });
+
   // 同一岗位可能被多个批次都打到了同一个「最高分」，只算一次。
   const seen = new Set<number>();
-  const unique = rows.filter((row) => {
+  const unique = scoped.filter((row) => {
     if (seen.has(row.job_id)) return false;
     seen.add(row.job_id);
     return true;
@@ -60,7 +83,7 @@ export function collectGlobalGapInput(db: Db, keyword = ''): GlobalGapInput {
 
   const freq = new Map<string, number>();
   for (const row of unique) {
-    for (const skill of parseMissing(row.missing_skills_json)) {
+    for (const skill of parseStringArray(row.missing_skills_json)) {
       freq.set(skill, (freq.get(skill) ?? 0) + 1);
     }
   }
@@ -68,7 +91,7 @@ export function collectGlobalGapInput(db: Db, keyword = ''): GlobalGapInput {
   const matches: MatchInput[] = unique.map((row) => ({
     jobId: row.job_id,
     score: row.score,
-    missingSkills: parseMissing(row.missing_skills_json).filter(
+    missingSkills: parseStringArray(row.missing_skills_json).filter(
       (skill) => (freq.get(skill) ?? 0) >= 3,
     ),
   }));

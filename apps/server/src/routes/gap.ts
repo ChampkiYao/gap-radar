@@ -8,7 +8,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { gapReportPayloadSchema } from '@gap/shared';
-import type { GapReport } from '@gap/shared';
+import { JOB_BUSINESS_TAGS } from '@gap/shared';
+import type { GapReport, JobBusinessTag } from '@gap/shared';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { buildGapPayload } from '../services/gap/aggregate';
@@ -22,6 +23,13 @@ import { buildSkillTransfers } from '../services/gap/transfer';
 import { getActiveResume } from '../services/resume/store';
 
 export const gapRouter: Router = Router();
+
+/** 查询串里的业务方向：逗号分隔，只保留合法标签。 */
+function parseTagQuery(raw: string | undefined): JobBusinessTag[] {
+  if (!raw) return [];
+  const allowed = new Set<string>(JOB_BUSINESS_TAGS);
+  return [...new Set(raw.split(',').map((item) => item.trim()).filter((item) => allowed.has(item)))] as JobBusinessTag[];
+}
 
 interface ReportRow {
   id: number;
@@ -48,13 +56,16 @@ gapRouter.get('/gap/global', async (req, res) => {
   const db = getDb();
 
   const parsed = z
-    .object({ keyword: z.string().trim().max(50).default('') })
+    .object({
+      keyword: z.string().trim().max(50).default(''),
+      tags: z.string().trim().max(200).optional(),
+    })
     .safeParse(req.query);
-  if (!parsed.success) throw badRequest('keyword 不合法', parsed.error.issues);
+  if (!parsed.success) throw badRequest('查询参数不合法', parsed.error.issues);
 
   let input: GlobalGapInput;
   try {
-    input = collectGlobalGapInput(db, parsed.data.keyword);
+    input = collectGlobalGapInput(db, parsed.data.keyword, parseTagQuery(parsed.data.tags));
   } catch {
     throw badRequest('还没有任何匹配结果，先去「匹配工作台」跑一轮');
   }
@@ -97,18 +108,22 @@ gapRouter.get('/gap/global', async (req, res) => {
   res.json({ ok: true, data: report });
 });
 
-/** POST /api/analyses/:id/gap —— 生成并落库（可带岗位方向关键词）。 */
+/** POST /api/analyses/:id/gap —— 生成并落库（可带岗位关键词与业务方向）。 */
 gapRouter.post('/analyses/:id/gap', async (req, res) => {
   const parsed = z
-    .object({ keyword: z.string().trim().max(50).optional() })
+    .object({
+      keyword: z.string().trim().max(50).optional(),
+      tags: z.array(z.enum(JOB_BUSINESS_TAGS)).max(6).optional(),
+    })
     .safeParse(req.body ?? {});
 
-  if (!parsed.success) throw badRequest('keyword 不合法', parsed.error.issues);
+  if (!parsed.success) throw badRequest('参数不合法', parsed.error.issues);
 
   const report = await generateGapForAnalysis(
     getDb(),
     String(req.params.id),
     parsed.data.keyword ?? '',
+    parsed.data.tags ?? [],
   );
 
   res.status(201).json({ ok: true, data: report });
@@ -120,6 +135,7 @@ gapRouter.post('/gap/regenerate', async (req, res) => {
     .object({
       analysisIds: z.array(z.string().min(1)).min(1).max(100),
       keyword: z.string().trim().max(50).optional(),
+      tags: z.array(z.enum(JOB_BUSINESS_TAGS)).max(6).optional(),
     })
     .safeParse(req.body);
 
@@ -135,7 +151,12 @@ gapRouter.post('/gap/regenerate', async (req, res) => {
 
   for (const analysisId of parsed.data.analysisIds) {
     try {
-      const report = await generateGapForAnalysis(db, analysisId, parsed.data.keyword ?? '');
+      const report = await generateGapForAnalysis(
+        db,
+        analysisId,
+        parsed.data.keyword ?? '',
+        parsed.data.tags ?? [],
+      );
       results.push({ analysisId, ok: true, gaps: report.gaps.length });
     } catch (error) {
       results.push({
