@@ -19,6 +19,7 @@ import type {
   ChatMessage,
   ChatReplyResult,
   InterviewGuide,
+  Job,
   PrepChecklistKey,
   ResumeReview,
   ResumeVariant,
@@ -36,6 +37,7 @@ import {
   fetchTargetCompanies,
   removeTargetCompany,
 } from '@/api/targets';
+import { fetchJob } from '@/api/jobs';
 import {
   addChatMessage,
   analyzeChat,
@@ -85,6 +87,35 @@ const hubRow = ref<Application | null>(null);
 function openHub(row: Application): void {
   hubRow.value = row;
   hubVisible.value = true;
+}
+
+/** 岗位详情：投递页直接看 JD，不用跳岗位库。 */
+const detailVisible = ref(false);
+const detailLoading = ref(false);
+const detailJob = ref<Job | null>(null);
+
+async function openJobDetail(row: Application): Promise<void> {
+  detailVisible.value = true;
+  detailLoading.value = true;
+  detailJob.value = null;
+  try {
+    detailJob.value = await fetchJob(row.jobId);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载岗位详情失败');
+    detailVisible.value = false;
+  } finally {
+    detailLoading.value = false;
+  }
+}
+
+/** 去 BOSS 沟通：打开岗位详情页，点「立即沟通」即可。 */
+function openBossChat(url: string): void {
+  const link = url.trim();
+  if (link.length === 0) {
+    ElMessage.warning('这个岗位没有 BOSS 链接（手动导入的岗位）');
+    return;
+  }
+  window.open(link, '_blank', 'noopener');
 }
 
 async function hubChangeTier(tier: ApplicationTier): Promise<void> {
@@ -865,9 +896,18 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="90" align="center">
+        <el-table-column label="操作" width="220" align="center">
           <template #default="{ row }: { row: Application }">
-            <el-button link type="primary" @click="openHub(row)">打开</el-button>
+            <el-button link type="primary" @click="openJobDetail(row)">详情</el-button>
+            <el-button
+              link
+              type="primary"
+              :disabled="!row.job.url"
+              @click="openBossChat(row.job.url)"
+            >
+              去 BOSS
+            </el-button>
+            <el-button link @click="openHub(row)">打开</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -1362,6 +1402,10 @@ onMounted(async () => {
         </div>
 
         <div class="hub-actions">
+          <el-button @click="openJobDetail(hubRow)">岗位详情</el-button>
+          <el-button :disabled="!hubRow.job.url" @click="openBossChat(hubRow.job.url)">
+            去 BOSS 沟通
+          </el-button>
           <el-button @click="openChat(hubRow)">话术 / 聊天</el-button>
           <el-button @click="openKit(hubRow)">定制材料</el-button>
           <el-button @click="openGuide(hubRow)">面试宝典</el-button>
@@ -1379,6 +1423,35 @@ onMounted(async () => {
         </el-button>
       </template>
     </el-drawer>
+
+    <el-dialog v-model="detailVisible" title="岗位详情" width="720px">
+      <div v-if="detailLoading" class="muted">加载中…</div>
+      <template v-else-if="detailJob">
+        <div class="hub-job">
+          <div class="hub-title">{{ detailJob.title }}</div>
+          <div class="muted small">
+            {{ detailJob.company }} · {{ detailJob.city }} ·
+            {{ detailJob.salaryText || '薪资未标' }} · {{ detailJob.experience || '经验未标' }} ·
+            {{ detailJob.degree || '学历未标' }}
+          </div>
+        </div>
+        <div v-if="detailJob.skills.length > 0" class="detail-skills">
+          <el-tag v-for="skill in detailJob.skills" :key="skill" size="small" effect="plain">
+            {{ skill }}
+          </el-tag>
+        </div>
+        <div class="detail-section">
+          <div class="section-label">JD 原文</div>
+          <pre class="jd-text">{{ detailJob.jdText || '（没有抓到 JD 正文）' }}</pre>
+        </div>
+      </template>
+      <template #footer>
+        <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button v-if="detailJob?.url" type="primary" @click="openBossChat(detailJob.url)">
+          去 BOSS 沟通
+        </el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -1601,6 +1674,29 @@ onMounted(async () => {
 
 .hub-delete {
   margin-top: 14px;
+}
+
+.detail-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.detail-section {
+  margin-top: 4px;
+}
+
+.jd-text {
+  white-space: pre-wrap;
+  font-family: inherit;
+  background: var(--el-fill-color-lighter);
+  padding: 10px 12px;
+  border-radius: 4px;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .guide-time {

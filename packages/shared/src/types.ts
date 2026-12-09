@@ -585,6 +585,8 @@ export interface Application {
     company: string;
     city: string;
     salaryText: string;
+    /** 原始岗位链接（手动岗位可能为空）。 */
+    url: string;
     source: 'boss' | 'manual';
     archived: boolean;
     bestScore: number | null;

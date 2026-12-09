@@ -44,6 +44,7 @@ interface ApplicationRow {
   company: string;
   city: string;
   salary_text: string;
+  url: string;
   source: string;
   archived_at: string;
   best_score: number | null;
@@ -53,7 +54,7 @@ const SELECT = `
   select a.job_id, a.status, a.tier, a.applied_at, a.follow_up_at, a.note,
          a.referral_contact, a.referral_status, a.referral_note, a.prep_checklist_json,
          a.updated_at,
-         j.title, j.company, j.city, j.salary_text, j.source, j.archived_at,
+         j.title, j.company, j.city, j.salary_text, j.url, j.source, j.archived_at,
          (select max(m.score) from matches m where m.job_id = a.job_id) as best_score
   from applications a join jobs j on j.id = a.job_id
 `;
@@ -115,6 +116,7 @@ function mapRow(row: ApplicationRow): Application {
       company: row.company,
       city: row.city,
       salaryText: row.salary_text,
+      url: row.url,
       source: row.source === 'manual' ? 'manual' : 'boss',
       archived: row.archived_at !== '',
       bestScore: row.best_score,
