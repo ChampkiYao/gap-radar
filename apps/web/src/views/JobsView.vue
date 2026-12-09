@@ -26,6 +26,30 @@ const store = useJobsStore();
 const fileInput = ref<HTMLInputElement | null>(null);
 const importing = ref(false);
 
+/** 复制岗位链接：手动去采集窗口打开，核对是否已停止招聘。 */
+async function copyLink(job: { url: string }): Promise<void> {
+  const url = job.url.trim();
+  if (url.length === 0) {
+    ElMessage.warning('这个岗位没有原始链接');
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    // 非安全上下文 / 老浏览器兜底
+    const input = document.createElement('textarea');
+    input.value = url;
+    input.style.position = 'fixed';
+    input.style.opacity = '0';
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand('copy');
+    document.body.removeChild(input);
+  }
+  ElMessage.success('链接已复制，去采集窗口粘贴打开');
+}
+
 /** 手动归档 / 恢复。 */
 const selectedIds = ref<number[]>([]);
 const showAdvanced = ref(false);
@@ -694,10 +718,11 @@ async function saveManual(): Promise<void> {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="130" align="center">
+        <el-table-column label="操作" width="190" align="center">
           <template #default="{ row }: { row: JobListItem }">
             <template v-if="!store.query.archived">
               <el-button link type="primary" @click.stop="openApply(row)">投递</el-button>
+              <el-button link @click.stop="copyLink(row)">复制链接</el-button>
               <el-button link type="danger" @click.stop="archiveOne(row)">归档</el-button>
             </template>
             <el-button v-else link type="primary" @click.stop="restoreOne(row)">恢复</el-button>
@@ -991,6 +1016,7 @@ async function saveManual(): Promise<void> {
               <el-button type="primary" :loading="interviewLoading" @click="openInterview">
                 面试宝典
               </el-button>
+              <el-button v-if="store.detail.url" @click="copyLink(store.detail)">复制链接</el-button>
               <a v-if="store.detail.url" :href="store.detail.url" target="_blank" rel="noreferrer">
                 在 BOSS 打开
               </a>
