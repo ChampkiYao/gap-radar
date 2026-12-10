@@ -21,6 +21,7 @@ import { saveApplication } from '@/api/applications';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchTargetCompanies } from '@/api/targets';
 import { fetchJobGreeting, generateJobGreeting } from '@/api/greeting';
+import { openUrlInCrawlBrowser } from '@/api/crawl';
 import { useJobsStore } from '@/stores/jobs';
 
 const store = useJobsStore();
@@ -235,6 +236,24 @@ async function saveUrl(): Promise<void> {
 
 function copyDetailLink(): void {
   if (store.detail) void copyLink(store.detail);
+}
+
+/** 在采集浏览器（带登录态）里打开当前岗位。 */
+async function openDetailInBrowser(): Promise<void> {
+  const url = store.detail?.url ?? '';
+  if (!url) return;
+
+  try {
+    const result = await openUrlInCrawlBrowser(url);
+    if (result.loggedIn) {
+      ElMessage.success('已在采集浏览器打开，点「立即沟通」即可');
+    } else {
+      ElMessage.warning('已打开，但采集浏览器未登录：先去采集页扫码');
+    }
+  } catch {
+    window.open(url, '_blank', 'noopener');
+    ElMessage.warning('采集浏览器没启动，已用默认浏览器打开（可能未登录）');
+  }
 }
 
 /** 分页变化：直接改 store 里的 page 再查。 */
@@ -1067,14 +1086,9 @@ async function saveManual(): Promise<void> {
                 面试宝典
               </el-button>
               <el-button v-if="store.detail?.url" @click="copyDetailLink">复制链接</el-button>
-              <a
-                v-if="store.detail?.url"
-                :href="store.detail?.url"
-                target="_blank"
-                rel="noreferrer"
-              >
-                在 BOSS 打开
-              </a>
+              <el-button v-if="store.detail?.url" type="primary" @click="openDetailInBrowser">
+                在采集浏览器打开
+              </el-button>
             </div>
             <span class="muted small">抓取于 {{ formatDate(store.detail?.fetchedAt ?? '') }}</span>
           </div>

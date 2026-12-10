@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { killProfileChrome, resetClient } from '../services/crawl/cdp-client';
-import { getLoginStatus, logoutCrawlSession, openLoginPage, verifyLogin } from '../services/crawl/session';
+import { getLoginStatus, logoutCrawlSession, openLoginPage, openUrlInCrawlBrowser, verifyLogin } from '../services/crawl/session';
 import { pollQrLogin, startQrLogin } from '../services/crawl/qr-login';
 import {
   createCrawlTask,
@@ -38,6 +38,15 @@ const createSchema = z.object({
   city: z.string().trim().min(1).max(20).default('深圳'),
   maxPages: z.coerce.number().int().min(1).max(10).default(5),
   filters: filtersSchema.default({}),
+});
+
+/** POST /api/crawl/open-url —— 用采集浏览器打开 BOSS 链接（带登录态）。 */
+crawlRouter.post('/crawl/open-url', async (req, res) => {
+  const parsed = z.object({ url: z.string().trim().min(5).max(500) }).safeParse(req.body ?? {});
+  if (!parsed.success) throw badRequest('链接不合法', parsed.error.issues);
+
+  const result = await openUrlInCrawlBrowser(parsed.data.url);
+  res.json({ ok: true, data: result });
 });
 
 /** POST /api/crawl/tasks */

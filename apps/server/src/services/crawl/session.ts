@@ -193,6 +193,60 @@ export async function verifyLogin(): Promise<LoginStatus> {
   return getLoginStatus();
 }
 
+/** 只允许 zhipin.com 的链接（采集 profile 只对 BOSS 有登录态）。 */
+function normalizeCrawlUrl(raw: string): string {
+  const trimmed = raw.trim();
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    throw badRequest('链接格式不对');
+  }
+
+  if (!/(^|\.)zhipin\.com$/i.test(parsed.hostname)) {
+    throw badRequest('只支持 zhipin.com 的链接');
+  }
+  return parsed.toString();
+}
+
+/** 复用「项目打开岗位」的标签页，避免每点一次就多一个窗口。 */
+let jobTabTargetId: string | null = null;
+
+/**
+ * 用采集浏览器（带登录态）打开岗位链接。
+ *
+ * 复用上次打开的岗位标签页；不复用采集任务正在跑的标签页，避免打断采集。
+ */
+export async function openUrlInCrawlBrowser(rawUrl: string): Promise<{ url: string; loggedIn: boolean }> {
+  const url = normalizeCrawlUrl(rawUrl);
+  const client = await getBrowserClient();
+  const targets = await listTargets();
+
+  const reusable = jobTabTargetId
+    ? targets.find((target) => target.id === jobTabTargetId && target.type === 'page')
+    : undefined;
+
+  if (reusable) {
+    const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
+      targetId: reusable.id,
+      flatten: true,
+    });
+    await client.send('Page.navigate', { url }, sessionId, 15_000);
+    await client.send('Target.activateTarget', { targetId: reusable.id }).catch(() => undefined);
+  } else {
+    const created = await client.send<{ targetId: string }>('Target.createTarget', { url });
+    jobTabTargetId = created.targetId;
+    await client.send('Target.activateTarget', { targetId: created.targetId }).catch(() => undefined);
+  }
+
+  // 给页面一点时间跳转，再读登录态
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const status = await getLoginStatus();
+  return { url, loggedIn: status.loggedIn };
+}
+
 /** 退出登录：关掉本 profile 的 Chrome 并删本地登录态。 */
 export async function logoutCrawlSession(): Promise<{ cleared: boolean; profileDir: string }> {
   killProfileChrome();

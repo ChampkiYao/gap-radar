@@ -82,3 +82,8 @@ export function pollQrLogin(): Promise<{ status: QrLoginStatus; message?: string
 export function logoutCrawlSession(): Promise<{ cleared: boolean; profileDir: string }> {
   return post<{ cleared: boolean; profileDir: string }>('/crawl/session/logout', {});
 }
+
+/** 用采集浏览器（带登录态）打开 BOSS 链接。 */
+export function openUrlInCrawlBrowser(url: string): Promise<{ url: string; loggedIn: boolean }> {
+  return post<{ url: string; loggedIn: boolean }>('/crawl/open-url', { url });
+}

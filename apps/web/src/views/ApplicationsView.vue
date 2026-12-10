@@ -38,6 +38,7 @@ import {
   removeTargetCompany,
 } from '@/api/targets';
 import { fetchJob } from '@/api/jobs';
+import { openUrlInCrawlBrowser } from '@/api/crawl';
 import {
   addChatMessage,
   analyzeChat,
@@ -108,14 +109,25 @@ async function openJobDetail(row: Application): Promise<void> {
   }
 }
 
-/** 去 BOSS 沟通：打开岗位详情页，点「立即沟通」即可。 */
-function openBossChat(url: string): void {
+/** 去 BOSS 沟通：用采集浏览器打开（带登录态），失败再退回默认浏览器。 */
+async function openBossChat(url: string): Promise<void> {
   const link = url.trim();
   if (link.length === 0) {
     ElMessage.warning('这个岗位没有 BOSS 链接（手动导入的岗位）');
     return;
   }
-  window.open(link, '_blank', 'noopener');
+
+  try {
+    const result = await openUrlInCrawlBrowser(link);
+    if (result.loggedIn) {
+      ElMessage.success('已在采集浏览器打开，点「立即沟通」即可');
+    } else {
+      ElMessage.warning('已打开，但采集浏览器未登录：先去采集页扫码');
+    }
+  } catch {
+    window.open(link, '_blank', 'noopener');
+    ElMessage.warning('采集浏览器没启动，已用默认浏览器打开（可能未登录）');
+  }
 }
 
 async function hubChangeTier(tier: ApplicationTier): Promise<void> {
