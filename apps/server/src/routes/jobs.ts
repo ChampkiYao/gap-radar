@@ -221,6 +221,27 @@ jobsRouter.post('/jobs/:id/interview', async (req, res) => {
   res.status(201).json({ ok: true, data: guide });
 });
 
+/** PATCH /api/jobs/:id/url —— 给岗位补/改 BOSS 链接（手动岗位常用）。 */
+jobsRouter.patch('/jobs/:id/url', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw badRequest('jobId 不合法');
+
+  const parsed = z.object({ url: z.string().trim().max(500) }).safeParse(req.body);
+  if (!parsed.success) throw badRequest('链接不合法', parsed.error.issues);
+
+  const url = parsed.data.url;
+  if (url.length > 0 && !/^https?:\/\//i.test(url)) {
+    throw badRequest('链接需要以 http:// 或 https:// 开头');
+  }
+
+  const result = getDb().prepare('update jobs set url = ? where id = ?').run(url, id);
+  if (result.changes === 0) throw notFound('岗位不存在');
+
+  const job = getJob(getDb(), id);
+  if (!job) throw notFound('岗位不存在');
+  res.json({ ok: true, data: job });
+});
+
 /** GET /api/jobs/:id —— 含 JD 全文，供详情抽屉使用。 */
 jobsRouter.get('/jobs/:id', (req, res) => {
   const id = Number(req.params.id);

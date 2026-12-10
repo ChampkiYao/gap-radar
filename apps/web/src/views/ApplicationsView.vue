@@ -1435,6 +1435,9 @@ onMounted(async () => {
             {{ detailJob.degree || '学历未标' }}
           </div>
         </div>
+        <div v-if="!detailJob.url" class="muted small detail-hint">
+          这个岗位还没有 BOSS 链接；到「岗位库」打开岗位详情，点「补链接」填上即可。
+        </div>
         <div v-if="detailJob.skills.length > 0" class="detail-skills">
           <el-tag v-for="skill in detailJob.skills" :key="skill" size="small" effect="plain">
             {{ skill }}
@@ -1685,6 +1688,10 @@ onMounted(async () => {
 
 .detail-section {
   margin-top: 4px;
+}
+
+.detail-hint {
+  margin-bottom: 10px;
 }
 
 .jd-text {

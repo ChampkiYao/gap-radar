@@ -14,6 +14,7 @@ import {
   importJobs,
   parseManualJd,
   restoreJobs,
+  updateJobUrl,
 } from '@/api/jobs';
 import { fetchResumes } from '@/api/resumes';
 import { saveApplication } from '@/api/applications';
@@ -221,6 +222,21 @@ function onRowClick(row: JobListItem): void {
   void store.openDetail(row.id);
 }
 
+const urlEditing = ref(false);
+const urlDraft = ref('');
+
+async function saveUrl(): Promise<void> {
+  if (!store.detail) return;
+  const saved = await updateJobUrl(store.detail.id, urlDraft.value.trim());
+  store.detail.url = saved.url;
+  urlEditing.value = false;
+  await store.openDetail(store.detail.id);
+}
+
+function copyDetailLink(): void {
+  if (store.detail) void copyLink(store.detail);
+}
+
 /** 分页变化：直接改 store 里的 page 再查。 */
 async function onPageChange(page: number): Promise<void> {
   store.query.page = page;
@@ -320,6 +336,13 @@ async function runParse(): Promise<void> {
     manualForm.degree = draft.degree || manualForm.degree;
     manualForm.skills = draft.skills.length > 0 ? draft.skills : manualForm.skills;
     manualForm.jdText = manualText.value;
+
+    // 粘贴内容里带了 BOSS 链接就顺手填上
+    const urlMatch = /https?:\/\/[^\s"'<>]+/.exec(manualText.value);
+    if (urlMatch?.[0] && manualForm.url.trim().length === 0) {
+      manualForm.url = urlMatch[0];
+    }
+
     ElMessage.success('已识别，核对后保存');
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '识别失败');
@@ -830,8 +853,8 @@ async function saveManual(): Promise<void> {
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="链接">
-              <el-input v-model="manualForm.url" placeholder="可选" />
+            <el-form-item label="BOSS 链接">
+              <el-input v-model="manualForm.url" placeholder="可选，粘贴 zhipin.com/job_detail 链接" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -1001,8 +1024,35 @@ async function saveManual(): Promise<void> {
           </div>
 
           <div class="drawer-section">
+            <div class="section-label">BOSS 链接</div>
+            <div v-if="urlEditing" class="url-row">
+              <el-input
+                v-model="urlDraft"
+                size="small"
+                placeholder="https://www.zhipin.com/job_detail/..."
+                @keyup.enter="saveUrl"
+              />
+              <el-button size="small" type="primary" @click="saveUrl">保存</el-button>
+              <el-button size="small" @click="urlEditing = false">取消</el-button>
+            </div>
+            <div v-if="!urlEditing" class="url-row">
+              <a v-if="store.detail?.url" :href="store.detail?.url" target="_blank" rel="noreferrer">
+                {{ store.detail?.url }}
+              </a>
+              <span v-else class="muted small">未填写；手动岗位可以在这里补链接</span>
+              <el-button
+                link
+                type="primary"
+                @click="urlEditing = true; urlDraft = store.detail?.url ?? ''"
+              >
+                {{ store.detail?.url ? '编辑' : '补链接' }}
+              </el-button>
+            </div>
+          </div>
+
+          <div class="drawer-section">
             <div class="section-label">JD 原文</div>
-            <pre class="jd-text">{{ store.detail.jdText || '（没有抓到 JD 正文）' }}</pre>
+            <pre class="jd-text">{{ store.detail?.jdText || '（没有抓到 JD 正文）' }}</pre>
           </div>
 
           <div class="drawer-footer">
@@ -1016,12 +1066,17 @@ async function saveManual(): Promise<void> {
               <el-button type="primary" :loading="interviewLoading" @click="openInterview">
                 面试宝典
               </el-button>
-              <el-button v-if="store.detail.url" @click="copyLink(store.detail)">复制链接</el-button>
-              <a v-if="store.detail.url" :href="store.detail.url" target="_blank" rel="noreferrer">
+              <el-button v-if="store.detail?.url" @click="copyDetailLink">复制链接</el-button>
+              <a
+                v-if="store.detail?.url"
+                :href="store.detail?.url"
+                target="_blank"
+                rel="noreferrer"
+              >
                 在 BOSS 打开
               </a>
             </div>
-            <span class="muted small">抓取于 {{ formatDate(store.detail.fetchedAt) }}</span>
+            <span class="muted small">抓取于 {{ formatDate(store.detail?.fetchedAt ?? '') }}</span>
           </div>
         </template>
       </div>
@@ -1161,6 +1216,18 @@ async function saveManual(): Promise<void> {
 
 .drawer-section {
   margin-bottom: 16px;
+}
+
+.url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  word-break: break-all;
+}
+
+.url-row a {
+  color: var(--el-color-primary);
+  font-size: 13px;
 }
 
 .greeting-actions {

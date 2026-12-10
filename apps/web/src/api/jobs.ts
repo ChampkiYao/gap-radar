@@ -15,7 +15,7 @@ import type {
   StalePreview,
   TriageResult,
 } from '@gap/shared';
-import { get, post } from './client';
+import { get, post, request } from './client';
 
 /** 列表查询参数（与后端 jobQuerySchema 对齐）。 */
 export interface JobListParams {
@@ -79,6 +79,14 @@ export function fetchJobFilters(): Promise<JobFilters> {
 /** 岗位详情（含 JD 全文）。 */
 export function fetchJob(id: number): Promise<Job> {
   return get<Job>(`/jobs/${id}`);
+}
+
+/** 补/改岗位的 BOSS 链接（手动岗位常用）。 */
+export function updateJobUrl(id: number, url: string): Promise<Job> {
+  return request<Job>(`/jobs/${id}/url`, {
+    method: 'PATCH',
+    body: JSON.stringify({ url }),
+  });
 }
 
 /** 导入 jobpilot 导出的 items。 */
