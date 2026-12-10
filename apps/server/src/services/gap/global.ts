@@ -1,8 +1,11 @@
 /**
- * 全库合并的缺口输入：每个岗位取「历史最高分」那次匹配。
+ * 全库合并的缺口输入：每个岗位取「当前简历历史最高分」那次匹配。
  *
- * 首页概览与「全部批次」报告共用这一份口径，不再看「最近一份报告属于哪个批次」，
- * 避免某个单岗试算批次的报告把结论带偏。
+ * 首页概览与「全部批次」报告共用这一份口径。
+ *
+ * 为什么要按简历过滤：同一个岗位会被多份简历、多个批次反复打分，
+ * 混在一起算会出现「B 简历跑的高分掩盖了 A 简历的缺口」。
+ * 现在只统计当前启用简历的匹配，换简历后报告跟着变；单批次报告天然只属于一份简历。
  *
  * 全局池子混着不同方向（前端/Java/AI），只保留出现 ≥3 次的技能，
  * 否则长尾冷门词会把排名搅乱；按批次看报告时不做这个过滤。
@@ -40,22 +43,48 @@ export interface GlobalGapInput {
   jobCount: number;
 }
 
-/** 收集全库合并缺口的原料；一个匹配都没有时抛错，调用方自己决定怎么兜底。 */
+/**
+ * 收集全库合并缺口的原料。
+ *
+ * `resumeId` 为空时退回旧口径（所有简历混算），现在只有显式传 null 才会走到；
+ * 一个匹配都没有时抛错，调用方自己决定怎么兜底。
+ */
 export function collectGlobalGapInput(
   db: Db,
   keyword = '',
   tags: readonly JobBusinessTag[] = [],
+  resumeId: string | null = null,
 ): GlobalGapInput {
   const filter = gapKeywordClause(keyword);
+
+  // 按简历过滤：主查询和「取最高分」子查询都要带上，否则最高分会取到别的简历
+  const resumeJoin = resumeId ? ' join analysis a on a.id = m.analysis_id' : '';
+  const resumeWhere = resumeId ? ' and a.resume_id = ?' : '';
+  const resumeSubJoin = resumeId ? ' join analysis a2 on a2.id = m2.analysis_id' : '';
+  const resumeSubWhere = resumeId ? ' and a2.resume_id = ?' : '';
+  const params: string[] = [...filter.params];
+  if (resumeId) params.push(resumeId, resumeId);
+
   const rows = db
     .prepare(
       `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company,
               j.jd_text, j.skills_json
-       from matches m join jobs j on j.id = m.job_id
-       where j.archived_at = ''${filter.sql}
-         and m.score = (select max(m2.score) from matches m2 where m2.job_id = m.job_id)`,
+       from matches m join jobs j on j.id = m.job_id${resumeJoin}
+       where j.archived_at = ''${filter.sql}${resumeWhere}
+         and m.score = (
+           select max(m2.score) from matches m2${resumeSubJoin}
+           where m2.job_id = m.job_id${resumeSubWhere}
+         )`,
     )
-    .all(...filter.params) as unknown as MatchRow[];
+    .all(...params) as unknown as MatchRow[];
+
+  if (rows.length === 0) {
+    throw new Error(
+      resumeId
+        ? '当前启用的简历在未归档岗位里还没有匹配结果：去「匹配工作台」用这份简历跑一轮'
+        : '还没有任何匹配结果，先去「匹配工作台」跑一轮',
+    );
+  }
 
   // 业务方向过滤：按标题/JD/技能推断标签（广告投放/游戏/中后台…），
   // 比「标题 LIKE 前端」更贴近「我的目标市场」。
@@ -79,7 +108,9 @@ export function collectGlobalGapInput(
     return true;
   });
 
-  if (unique.length === 0) throw new Error('还没有任何匹配结果');
+  if (unique.length === 0) {
+    throw new Error('当前筛选条件下没有匹配结果：放宽岗位方向 / 业务方向再试');
+  }
 
   const freq = new Map<string, number>();
   for (const row of unique) {

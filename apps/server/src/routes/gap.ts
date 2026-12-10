@@ -51,7 +51,7 @@ function mapReportRow(row: ReportRow): GapReport {
   };
 }
 
-/** GET /api/gap/global —— 全库合并缺口（每个岗位取历史最高分的那次匹配）。 */
+/** GET /api/gap/global —— 全库合并缺口（当前启用简历下，每个岗位取最高分的那次匹配）。 */
 gapRouter.get('/gap/global', async (req, res) => {
   const db = getDb();
 
@@ -63,11 +63,21 @@ gapRouter.get('/gap/global', async (req, res) => {
     .safeParse(req.query);
   if (!parsed.success) throw badRequest('查询参数不合法', parsed.error.issues);
 
+  // 合并报告按「当前启用简历」过滤：多份简历混算会把缺口和平均分带歪
+  const resume = getActiveResume(db);
+
   let input: GlobalGapInput;
   try {
-    input = collectGlobalGapInput(db, parsed.data.keyword, parseTagQuery(parsed.data.tags));
-  } catch {
-    throw badRequest('还没有任何匹配结果，先去「匹配工作台」跑一轮');
+    input = collectGlobalGapInput(
+      db,
+      parsed.data.keyword,
+      parseTagQuery(parsed.data.tags),
+      resume?.id ?? null,
+    );
+  } catch (error) {
+    throw badRequest(
+      error instanceof Error ? error.message : '还没有任何匹配结果，先去「匹配工作台」跑一轮',
+    );
   }
 
   const { matches, jobs, jobCount } = input;
@@ -82,7 +92,6 @@ gapRouter.get('/gap/global', async (req, res) => {
   ];
   const learnCosts = await resolveLearnCosts(db, skills);
 
-  const resume = getActiveResume(db);
   const transfers = buildSkillTransfers({
     resumeSkillNames: resume?.skills ?? [],
     gapSkills: skills,
@@ -102,6 +111,8 @@ gapRouter.get('/gap/global', async (req, res) => {
     analysisId: 'all',
     createdAt: new Date().toISOString(),
     algoVersion: 'v1',
+    resumeId: resume?.id,
+    resumeName: resume?.name,
     ...payload,
   };
 

@@ -7,9 +7,10 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { AnalysisDetail, GapReport, JobBusinessTag, SkillGap, SalaryBucket } from '@gap/shared';
+import type { AnalysisDetail, GapReport, JobBusinessTag, SkillGap, SalaryBucket, Resume } from '@gap/shared';
 import { JOB_BUSINESS_TAGS } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
+import { fetchResumes } from '@/api/resumes';
 import {
   downloadGapMarkdown,
   fetchGap,
@@ -30,6 +31,8 @@ const selectedId = ref('');
 const report = ref<GapReport | null>(null);
 const loading = ref(false);
 const generating = ref(false);
+/** 合并报告加载失败的原因（当前简历没匹配结果时，给明确指引而不是空白）。 */
+const loadError = ref('');
 /** 岗位方向过滤：空 = 全部；「前端 / 全栈」会拆成多个匹配。 */
 const keyword = ref('');
 /** 业务方向过滤（广告投放/游戏/中后台…），比标题关键词更贴近目标市场。 */
@@ -38,6 +41,24 @@ const businessTags = ref<JobBusinessTag[]>([]);
 const selectedAnalysis = computed(() =>
   analyses.value.find((item) => item.id === selectedId.value) ?? null,
 );
+
+/** 空状态文案：合并报告没结果时说清楚是「当前简历没匹配」，而不是笼统的「没生成」。 */
+const emptyDescription = computed(() => {
+  if (selectedId.value !== 'all') return '这个批次还没生成报告';
+  return loadError.value || '当前启用简历还没有可用的匹配结果';
+});
+
+/** 当前启用的简历（用来把口径说清楚；两份简历同名时补上更新时间区分）。 */
+const activeResume = ref<Resume | null>(null);
+
+const resumeScope = computed(() => {
+  const resume = activeResume.value;
+  if (!resume) return report.value?.resumeName ?? '';
+
+  const updated = new Date(resume.updatedAt);
+  if (Number.isNaN(updated.getTime())) return resume.name;
+  return `${resume.name} · ${updated.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })} 更新`;
+});
 
 /** 薪资分布（全库，不受报告批次影响）。 */
 const salaryBuckets = ref<SalaryBucket[]>([]);
@@ -84,6 +105,13 @@ onMounted(async () => {
     // 没配置方向就按全部岗位
   }
 
+  try {
+    const resumes = await fetchResumes();
+    activeResume.value = resumes.find((item) => item.isActive) ?? resumes[0] ?? null;
+  } catch {
+    activeResume.value = null;
+  }
+
   await loadAnalyses();
   try {
     salaryBuckets.value = (await fetchSalaryDistribution()).buckets;
@@ -111,14 +139,19 @@ async function loadAnalyses(): Promise<void> {
 async function loadReport(analysisId: string): Promise<void> {
   loading.value = true;
   report.value = null;
+  loadError.value = '';
   try {
     report.value =
       analysisId === 'all'
         ? await fetchGlobalGap(keyword.value, businessTags.value)
         : await fetchGap(analysisId);
-  } catch {
-    // 还没生成过：保持空状态，等用户点按钮
+  } catch (error) {
+    // 还没生成过：保持空状态，等用户点按钮；
+    // 合并报告没结果时把原因留下来，避免用户以为页面坏了
     report.value = null;
+    if (analysisId === 'all') {
+      loadError.value = error instanceof Error ? error.message : '合并报告加载失败';
+    }
   } finally {
     loading.value = false;
   }
@@ -263,7 +296,7 @@ function percent(rate: number): string {
           class="w-320"
           @update:model-value="(value: string) => onSelect(value)"
         >
-          <el-option label="全部批次（合并，每岗取最高分）" value="all" />
+          <el-option label="全部批次（合并，当前简历最高分）" value="all" />
           <el-option
             v-for="item in analyses"
             :key="item.id"
@@ -304,6 +337,9 @@ function percent(rate: number): string {
           <div>
             <div class="summary-label">一句话结论</div>
             <div class="headline">{{ report.summary.headline }}</div>
+            <div v-if="report.resumeName" class="summary-scope muted small">
+              口径：当前启用简历「{{ resumeScope }}」的匹配结果
+            </div>
           </div>
           <div class="summary-stats">
             <div class="stat">
@@ -408,6 +444,10 @@ function percent(rate: number): string {
             <el-collapse class="explain">
               <el-collapse-item title="这些数字怎么算的？" name="formula">
                 <ul class="formula">
+                  <li>
+                    <b>口径</b>：合并报告只统计「当前启用简历」的匹配结果（换简历后数字跟着变）；
+                    选具体批次则按那个批次使用的简历。
+                  </li>
                   <li><b>出现率</b> = 缺这个技能的岗位数 ÷ 成功匹配岗位数。</li>
                   <li><b>薪资溢价</b> = 缺这个技能的岗位平均薪资上限 ÷ 全体平均薪资上限。</li>
                   <li><b>学习成本</b>：1=一周内、2=一个月、3=几个月；来自内置 80 条成本表，表外技能问一次 LLM 并缓存。</li>
@@ -452,7 +492,7 @@ function percent(rate: number): string {
     </el-card>
 
     <el-card v-else shadow="never">
-      <el-empty description="这个批次还没生成报告">
+      <el-empty :description="emptyDescription">
         <el-button type="primary" :loading="generating" :disabled="!selectedId" @click="generate">
           生成缺口报告
         </el-button>
@@ -527,9 +567,22 @@ function percent(rate: number): string {
 </template>
 
 <style scoped>
+/* 这个页面的操作区很宽（批次/方向/业务方向/三个按钮）：
+   允许换行，标题不许被挤成竖排 */
+.page-head {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.page-title {
+  white-space: nowrap;
+  flex: none;
+}
+
 .head-actions {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
@@ -564,6 +617,10 @@ function percent(rate: number): string {
   font-weight: 600;
   line-height: 1.5;
   max-width: 620px;
+}
+
+.summary-scope {
+  margin-top: 6px;
 }
 
 .summary-stats {

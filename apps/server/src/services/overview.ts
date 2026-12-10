@@ -34,12 +34,13 @@ export function buildOverview(db: Db): OverviewData {
     | { analyses: number; matched_jobs: number; avg_score: number | null; cost_usd: number }
     | undefined;
 
-  // 与「缺口报告 → 全部批次」共用同一份口径：按岗位取历史最高分那次匹配，
-  // 不再看「最近一份报告属于哪个批次」，否则单岗试算的报告会把首页结论带偏。
+  // 与「缺口报告 → 全部批次」共用同一份口径：按当前启用简历取每个岗位的最高分匹配，
+  // 既不看「最近一份报告属于哪个批次」，也不混入其他简历版本的分数。
   // 学习成本只查内置表（不调 LLM），未知技能按默认中等成本，首页不值得为此花钱。
   let gaps: OverviewData['gaps'] = [];
   try {
-    const input = collectGlobalGapInput(db);
+    const activeResume = getActiveResume(db);
+    const input = collectGlobalGapInput(db, '', [], activeResume?.id ?? null);
     const skills = [
       ...new Set(
         input.matches
@@ -50,9 +51,8 @@ export function buildOverview(db: Db): OverviewData {
     ];
     const learnCosts = resolveLearnCostsSync(db, skills);
 
-    const resume = getActiveResume(db);
     const transfers = buildSkillTransfers({
-      resumeSkillNames: resume?.skills ?? [],
+      resumeSkillNames: activeResume?.skills ?? [],
       gapSkills: skills,
       learnCosts,
     });

@@ -184,6 +184,9 @@ export interface GapReport {
   analysisId: string;
   createdAt: string;
   algoVersion: string;
+  /** 合并报告的口径：按哪份简历过滤（单批次报告由批次自身决定，不带这两个字段）。 */
+  resumeId?: string;
+  resumeName?: string;
   summary: {
     jobCount: number;
     matchedCount: number;
