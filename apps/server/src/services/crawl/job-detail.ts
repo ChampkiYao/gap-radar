@@ -13,7 +13,7 @@ import { upstreamError } from '../../lib/errors';
 import { parseManualJd } from '../jobs/manual';
 import { evaluate } from './boss-cdp';
 import { getBrowserClient } from './cdp-client';
-import { ensureJobPage, normalizeCrawlUrl } from './session';
+import { normalizeCrawlUrl, openJobPage } from './session';
 
 /** 页面抓回来的原始文本（还没整理）。 */
 export interface BossPageText {
@@ -139,61 +139,76 @@ function assertPageUsable(url: string): void {
   if (/security\.html/i.test(url)) {
     throw upstreamError('页面进入安全校验：先在采集浏览器里手动过一次验证，再回来重试');
   }
-  if (url === 'about:blank') {
-    throw upstreamError('页面被重置为 about:blank：可能触发风控，稍后重试');
-  }
 }
+
+/** 新标签页刚创建时本来就在 about:blank，持续空白超过这个时长才算被重置。 */
+const BLANK_TOLERANCE_MS = 5_000;
 
 /**
  * 用采集浏览器打开 BOSS 岗位链接，抓取可核对的草稿（不落库）。
  *
- * 复用「项目打开岗位」的标签页：用户能直接看到页面，
- * 之后点「立即沟通」也不需要再开一个窗口。
+ * 页面用「直接带 URL 建标签页」的方式打开，用户能直接看到；
+ * 读 DOM 只 attach 页面会话发 Runtime.evaluate，不开调试域、不导航。
  */
 export async function fetchBossJobDraft(rawUrl: string): Promise<BossJobDraft> {
   const url = normalizeCrawlUrl(rawUrl);
   const client = await getBrowserClient();
-  const { targetId, sessionId } = await ensureJobPage(client);
+  const { targetId } = await openJobPage(client, url);
 
-  await client.send('Page.enable', {}, sessionId).catch(() => undefined);
-  await client.send('Runtime.enable', {}, sessionId).catch(() => undefined);
+  // 只 attach 页面会话做 Runtime.evaluate。不要 Page.enable / Runtime.enable /
+  // Page.navigate：实测它们会让 BOSS 把页面重置成 about:blank。
+  const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
+    targetId,
+    flatten: true,
+  });
 
-  await client.send('Page.navigate', { url }, sessionId, 20_000);
-  await client.send('Target.activateTarget', { targetId }).catch(() => undefined);
+  try {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
+    let lastUrl = '';
+    let blankSince = 0;
+    let partial: BossPageText | null = null;
 
-  const deadline = Date.now() + WAIT_TIMEOUT_MS;
-  let lastUrl = '';
-  let partial: BossPageText | null = null;
+    while (Date.now() < deadline) {
+      const text = await evaluate<string>(client, sessionId, EXTRACT_SCRIPT).catch(() => null);
 
-  while (Date.now() < deadline) {
-    const text = await evaluate<string>(client, sessionId, EXTRACT_SCRIPT).catch(() => null);
-
-    if (text) {
-      try {
-        const raw = JSON.parse(text) as BossPageText;
-        if (raw.title) partial = raw;
-        if (raw.title && raw.jd.length >= 10) return parseBossJobText(raw);
-      } catch {
-        // 页面还没渲染完，下一轮再试
+      if (text) {
+        try {
+          const raw = JSON.parse(text) as BossPageText;
+          if (raw.title) partial = raw;
+          if (raw.title && raw.jd.length >= 10) return parseBossJobText(raw);
+        } catch {
+          // 页面还没渲染完，下一轮再试
+        }
       }
+
+      const current = await evaluate<string>(client, sessionId, 'location.href').catch(() => null);
+      if (current) lastUrl = current;
+
+      if (current === 'about:blank') {
+        // 刚建标签页时会短暂空白，等一会儿还空白才判定被重置
+        blankSince ||= Date.now();
+        if (Date.now() - blankSince > BLANK_TOLERANCE_MS) {
+          throw upstreamError('页面被重置为 about:blank：可能触发风控，稍后重试');
+        }
+      } else {
+        blankSince = 0;
+        if (current) assertPageUsable(current);
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
     }
 
-    const current = await evaluate<string>(client, sessionId, 'location.href').catch(() => null);
-    if (current && current !== lastUrl) {
-      lastUrl = current;
-      assertPageUsable(current);
+    if (partial) {
+      throw upstreamError(
+        `抓到了岗位「${partial.title}」，但没读到 JD 正文（页面可能改版）：可以改用「粘贴 JD」手动导入`,
+      );
     }
 
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-
-  if (partial) {
     throw upstreamError(
-      `抓到了岗位「${partial.title}」，但没读到 JD 正文（页面可能改版）：可以改用「粘贴 JD」手动导入`,
+      `30 秒内没抓到岗位页面（当前地址：${lastUrl || '未知'}）。可能未登录、验证码或页面结构变化`,
     );
+  } finally {
+    // 抓完就断开页面会话，避免留着调试器连接
+    await client.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
   }
-
-  throw upstreamError(
-    `30 秒内没抓到岗位页面（当前地址：${lastUrl || '未知'}）。可能未登录、验证码或页面结构变化`,
-  );
 }

@@ -91,6 +91,16 @@ async function restoreOne(row: JobListItem): Promise<void> {
   }
 }
 
+/** 行内「更多」下拉：复制链接 / 归档，避免一行塞四个按钮太挤。 */
+function onRowCommand(command: string): void {
+  const [action, idText] = command.split(':');
+  const row = store.items.find((item) => item.id === Number(idText));
+  if (!row) return;
+
+  if (action === 'copy') void copyLink(row);
+  else if (action === 'archive') void archiveOne(row);
+}
+
 /** 投递弹窗：按规则建议层级，用户确认后再保存。 */
 const applyVisible = ref(false);
 const applyJob = ref<JobListItem | null>(null);
@@ -819,13 +829,20 @@ async function saveManual(): Promise<void> {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="250" align="center">
+        <el-table-column label="操作" width="200" align="center">
           <template #default="{ row }: { row: JobListItem }">
             <template v-if="!store.query.archived">
               <el-button link type="primary" @click.stop="openApply(row)">投递</el-button>
               <el-button link type="primary" @click.stop="openRowInBrowser(row)">去 BOSS</el-button>
-              <el-button link @click.stop="copyLink(row)">复制链接</el-button>
-              <el-button link type="danger" @click.stop="archiveOne(row)">归档</el-button>
+              <el-dropdown trigger="click" class="row-more" @command="onRowCommand" @click.stop>
+                <el-button link>更多</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item :command="'copy:' + row.id">复制链接</el-dropdown-item>
+                    <el-dropdown-item :command="'archive:' + row.id" divided>归档</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </template>
             <el-button v-else link type="primary" @click.stop="restoreOne(row)">恢复</el-button>
           </template>
@@ -1220,6 +1237,11 @@ async function saveManual(): Promise<void> {
 
 .manual-tip {
   margin-bottom: 12px;
+}
+
+.row-more {
+  margin-left: 8px;
+  vertical-align: middle;
 }
 
 .boss-fetch-row {

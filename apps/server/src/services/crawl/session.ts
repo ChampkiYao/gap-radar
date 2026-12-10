@@ -212,59 +212,56 @@ export function normalizeCrawlUrl(raw: string): string {
   return parsed.toString();
 }
 
-/** 复用「项目打开岗位」的标签页，避免每点一次就多一个窗口。 */
+/** 「项目打开岗位」的标签页 id：换岗位时关旧开新。 */
 let jobTabTargetId: string | null = null;
 
 /**
- * 确保有一个「项目打开岗位」的标签页，返回可发页面级命令的会话。
+ * 关掉上一次打开的岗位标签页。
  *
- * 抓 JD 与打开链接共用同一个标签页；没有就新建一个空白页，由调用方导航。
+ * 关标签用 Target.closeTarget（浏览器级命令），不需要页面会话，
+ * 不会触发 BOSS 的调试器检测。
  */
-export async function ensureJobPage(
+export async function closeJobPage(client: CdpClient): Promise<void> {
+  const targetId = jobTabTargetId;
+  jobTabTargetId = null;
+  if (!targetId) return;
+  await client.send('Target.closeTarget', { targetId }).catch(() => undefined);
+}
+
+/**
+ * 打开（或替换）项目岗位标签页，返回标签页 id。
+ *
+ * 关键：直接用 `Target.createTarget({ url })` 建标签页，不要 about:blank + Page.navigate，
+ * 也不要在导航时 Page.enable / Runtime.enable —— 实测 BOSS 会检测到调试器，
+ * 几秒内把页面重置成 about:blank。
+ */
+export async function openJobPage(
   client: CdpClient,
-): Promise<{ targetId: string; sessionId: string }> {
-  const targets = await listTargets();
+  url: string,
+): Promise<{ targetId: string }> {
+  await closeJobPage(client);
 
-  const reusable = jobTabTargetId
-    ? targets.find((target) => target.id === jobTabTargetId && target.type === 'page')
-    : undefined;
-
-  if (reusable) {
-    const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
-      targetId: reusable.id,
-      flatten: true,
-    });
-    return { targetId: reusable.id, sessionId };
-  }
-
-  const created = await client.send<{ targetId: string }>('Target.createTarget', {
-    url: 'about:blank',
-  });
+  const created = await client.send<{ targetId: string }>('Target.createTarget', { url });
   jobTabTargetId = created.targetId;
+  await client.send('Target.activateTarget', { targetId: created.targetId }).catch(() => undefined);
 
-  const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
-    targetId: created.targetId,
-    flatten: true,
-  });
-  return { targetId: created.targetId, sessionId };
+  return { targetId: created.targetId };
 }
 
 /**
  * 用采集浏览器（带登录态）打开岗位链接。
  *
- * 复用上次打开的岗位标签页；不复用采集任务正在跑的标签页，避免打断采集。
+ * 关旧开新而不是复用标签页导航：导航需要页面会话，
+ * 而带会话的导航会让 BOSS 重置页面（见 openJobPage 注释）。
  */
 export async function openUrlInCrawlBrowser(
   rawUrl: string,
 ): Promise<{ url: string; loggedIn: boolean }> {
   const url = normalizeCrawlUrl(rawUrl);
   const client = await getBrowserClient();
-  const { targetId, sessionId } = await ensureJobPage(client);
+  await openJobPage(client, url);
 
-  await client.send('Page.navigate', { url }, sessionId, 15_000);
-  await client.send('Target.activateTarget', { targetId }).catch(() => undefined);
-
-  // 给页面一点时间跳转，再读登录态
+  // 给页面一点时间加载，再读登录态
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const status = await getLoginStatus();
   return { url, loggedIn: status.loggedIn };
