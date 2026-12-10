@@ -11,6 +11,7 @@ import { JOB_BUSINESS_TAGS } from '@gap/shared';
 import {
   archiveJobs,
   createManualJob,
+  fetchBossDraft,
   importJobs,
   parseManualJd,
   restoreJobs,
@@ -189,6 +190,8 @@ const manualVisible = ref(false);
 const manualText = ref('');
 const manualParsing = ref(false);
 const manualSaving = ref(false);
+/** 正在用采集浏览器从 BOSS 链接抓取。 */
+const bossFetching = ref(false);
 const manualForm = reactive({
   title: '',
   company: '',
@@ -238,10 +241,9 @@ function copyDetailLink(): void {
   if (store.detail) void copyLink(store.detail);
 }
 
-/** 在采集浏览器（带登录态）里打开当前岗位。 */
-async function openDetailInBrowser(): Promise<void> {
-  const url = store.detail?.url ?? '';
-  if (!url) return;
+/** 在采集浏览器（带登录态）里打开链接；窗口没起来就用默认浏览器兜底。 */
+async function openInCrawlBrowser(url: string): Promise<void> {
+  if (url.length === 0) return;
 
   try {
     const result = await openUrlInCrawlBrowser(url);
@@ -254,6 +256,20 @@ async function openDetailInBrowser(): Promise<void> {
     window.open(url, '_blank', 'noopener');
     ElMessage.warning('采集浏览器没启动，已用默认浏览器打开（可能未登录）');
   }
+}
+
+/** 详情抽屉「在采集浏览器打开」。 */
+function openDetailInBrowser(): void {
+  void openInCrawlBrowser(store.detail?.url ?? '');
+}
+
+/** 表格行「去 BOSS」：不用先打开详情。 */
+function openRowInBrowser(row: JobListItem): void {
+  if (row.url.trim().length === 0) {
+    ElMessage.warning('这个岗位没有原始链接，先在详情里补上');
+    return;
+  }
+  void openInCrawlBrowser(row.url);
 }
 
 /** 分页变化：直接改 store 里的 page 再查。 */
@@ -377,6 +393,45 @@ function onPasteAutoParse(): void {
   }, 100);
 }
 
+/**
+ * 用采集浏览器打开 BOSS 链接，把岗位字段抓回来填进表单。
+ *
+ * 不落库：抓完仍走「保存并入库」，用户可以逐项核对；
+ * 会复用「项目打开岗位」的标签页，所以浏览器里能直接看到这一页。
+ */
+async function runFetchBoss(): Promise<void> {
+  const url = manualForm.url.trim();
+  if (url.length === 0) {
+    ElMessage.warning('先粘贴 BOSS 岗位链接');
+    return;
+  }
+  if (!/zhipin\.com/i.test(url)) {
+    ElMessage.warning('只支持 zhipin.com 的链接；其他平台把 JD 粘进上面的文本框');
+    return;
+  }
+
+  bossFetching.value = true;
+  try {
+    const draft = await fetchBossDraft(url);
+    manualForm.title = manualForm.title || draft.title;
+    manualForm.company = manualForm.company || draft.company;
+    manualForm.city = manualForm.city || draft.city;
+    manualForm.area = manualForm.area || draft.area;
+    manualForm.salaryText = manualForm.salaryText || draft.salaryText;
+    manualForm.experience = manualForm.experience || draft.experience;
+    manualForm.degree = manualForm.degree || draft.degree;
+    manualForm.skills = draft.skills.length > 0 ? draft.skills : manualForm.skills;
+    manualForm.jdText = draft.jdText || manualForm.jdText;
+    manualForm.url = draft.url || url;
+
+    ElMessage.success('已从采集浏览器抓取，核对后保存');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '抓取失败');
+  } finally {
+    bossFetching.value = false;
+  }
+}
+
 /** 岗位详情里的招呼语。 */
 const greetingText = ref('');
 const greetingLoading = ref(false);
@@ -488,7 +543,7 @@ async function saveManual(): Promise<void> {
 
   manualSaving.value = true;
   try {
-    await createManualJob({
+    const saved = await createManualJob({
       title: manualForm.title.trim(),
       company: manualForm.company.trim(),
       city: manualForm.city.trim(),
@@ -501,7 +556,11 @@ async function saveManual(): Promise<void> {
       url: manualForm.url.trim(),
     });
     manualVisible.value = false;
-    ElMessage.success('已加入岗位库（来源：手动）');
+    ElMessage.success(
+      saved.source === 'boss'
+        ? '已加入岗位库（来源：BOSS；同 id 的岗位会更新，不会新增两条）'
+        : '已加入岗位库（来源：手动）',
+    );
     await store.refreshAfterImport();
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存失败');
@@ -517,7 +576,7 @@ async function saveManual(): Promise<void> {
       <h1 class="page-title">岗位库</h1>
       <el-tag type="info" effect="plain">共 {{ store.total }} 条</el-tag>
       <div class="head-actions">
-        <el-button type="primary" @click="openManual">粘贴 JD</el-button>
+        <el-button type="primary" @click="openManual">手动导入</el-button>
         <el-button :loading="importing" @click="fileInput?.click()">导入 JSON</el-button>
         <input
           ref="fileInput"
@@ -760,10 +819,11 @@ async function saveManual(): Promise<void> {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="190" align="center">
+        <el-table-column label="操作" width="250" align="center">
           <template #default="{ row }: { row: JobListItem }">
             <template v-if="!store.query.archived">
               <el-button link type="primary" @click.stop="openApply(row)">投递</el-button>
+              <el-button link type="primary" @click.stop="openRowInBrowser(row)">去 BOSS</el-button>
               <el-button link @click.stop="copyLink(row)">复制链接</el-button>
               <el-button link type="danger" @click.stop="archiveOne(row)">归档</el-button>
             </template>
@@ -817,12 +877,35 @@ async function saveManual(): Promise<void> {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="manualVisible" title="粘贴 JD（非 BOSS 岗位）" width="720px">
+    <el-dialog v-model="manualVisible" title="手动导入岗位（BOSS 链接 / 其他平台 JD）" width="720px">
+      <el-alert
+        title="BOSS 岗位：粘贴链接直接抓取；其他平台：把 JD 整段粘到下面"
+        type="info"
+        :closable="false"
+        show-icon
+        class="manual-tip"
+      />
+
+      <div class="boss-fetch-row">
+        <el-input
+          v-model="manualForm.url"
+          placeholder="粘贴 BOSS 岗位链接（zhipin.com/job_detail/...）"
+          clearable
+          @keyup.enter="runFetchBoss"
+        />
+        <el-button type="primary" :loading="bossFetching" @click="runFetchBoss">
+          从 BOSS 链接抓取
+        </el-button>
+      </div>
+      <div class="muted small boss-fetch-hint">
+        会用采集浏览器（带登录态）打开并读取页面；首次可能要等 20~30 秒，抓完核对下面的字段再保存
+      </div>
+
       <el-input
         v-model="manualText"
         type="textarea"
-        :rows="7"
-        placeholder="把猎聘 / 拉勾 / 公司官网的 JD 整段粘进来，粘贴后会自动识别字段"
+        :rows="6"
+        placeholder="其他平台（猎聘 / 拉勾 / 公司官网）把 JD 整段粘进来，粘贴后自动识别字段"
         @paste="onPasteAutoParse"
       />
 
@@ -853,27 +936,19 @@ async function saveManual(): Promise<void> {
         </el-row>
 
         <el-row :gutter="12">
-          <el-col :span="12">
+          <el-col :span="8">
             <el-form-item label="薪资">
               <el-input v-model="manualForm.salaryText" placeholder="10-15K" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :span="8">
             <el-form-item label="经验">
               <el-input v-model="manualForm.experience" placeholder="1-3年" />
             </el-form-item>
           </el-col>
-        </el-row>
-
-        <el-row :gutter="12">
-          <el-col :span="12">
+          <el-col :span="8">
             <el-form-item label="学历">
               <el-input v-model="manualForm.degree" placeholder="本科" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="BOSS 链接">
-              <el-input v-model="manualForm.url" placeholder="可选，粘贴 zhipin.com/job_detail 链接" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -1141,6 +1216,20 @@ async function saveManual(): Promise<void> {
   align-items: center;
   gap: 10px;
   margin: 10px 0 4px;
+}
+
+.manual-tip {
+  margin-bottom: 12px;
+}
+
+.boss-fetch-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.boss-fetch-hint {
+  margin-bottom: 12px;
 }
 
 .manual-form {

@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
 import { archiveJobs, archiveStale, restoreJobs, stalePreview } from '../services/jobs/archive';
+import { fetchBossJobDraft } from '../services/crawl/job-detail';
 import { importJobpilotRows } from '../services/jobs/import';
 import { createManualJob, parseManualJd } from '../services/jobs/manual';
 import { generateReview, latestReview } from '../services/resume/review';
@@ -128,6 +129,19 @@ jobsRouter.post('/jobs/manual', (req, res) => {
   if (!parsed.success) throw badRequest('手动岗位字段不合法', parsed.error.issues);
 
   res.status(201).json({ ok: true, data: createManualJob(getDb(), parsed.data) });
+});
+
+/**
+ * POST /api/jobs/fetch-boss —— 用采集浏览器打开 BOSS 岗位链接并抓取字段（不落库）。
+ *
+ * 会复用「项目打开岗位」的标签页；没登录或页面改版会直接报错，
+ * 前端把结果填进表单，由用户核对后再走 /jobs/manual 保存。
+ */
+jobsRouter.post('/jobs/fetch-boss', async (req, res) => {
+  const parsed = z.object({ url: z.string().trim().min(5).max(500) }).safeParse(req.body ?? {});
+  if (!parsed.success) throw badRequest('链接不合法', parsed.error.issues);
+
+  res.json({ ok: true, data: await fetchBossJobDraft(parsed.data.url) });
 });
 
 /** GET /api/jobs/:id/greeting —— 该岗位已有招呼语（取最高分匹配）。 */

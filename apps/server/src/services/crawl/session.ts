@@ -20,6 +20,7 @@ import {
   resetClient,
   resolveBrowser,
 } from './cdp-client';
+import type { CdpClient } from './cdp-client';
 
 /** 登录状态。 */
 export interface LoginStatus {
@@ -194,7 +195,7 @@ export async function verifyLogin(): Promise<LoginStatus> {
 }
 
 /** 只允许 zhipin.com 的链接（采集 profile 只对 BOSS 有登录态）。 */
-function normalizeCrawlUrl(raw: string): string {
+export function normalizeCrawlUrl(raw: string): string {
   const trimmed = raw.trim();
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 
@@ -215,13 +216,13 @@ function normalizeCrawlUrl(raw: string): string {
 let jobTabTargetId: string | null = null;
 
 /**
- * 用采集浏览器（带登录态）打开岗位链接。
+ * 确保有一个「项目打开岗位」的标签页，返回可发页面级命令的会话。
  *
- * 复用上次打开的岗位标签页；不复用采集任务正在跑的标签页，避免打断采集。
+ * 抓 JD 与打开链接共用同一个标签页；没有就新建一个空白页，由调用方导航。
  */
-export async function openUrlInCrawlBrowser(rawUrl: string): Promise<{ url: string; loggedIn: boolean }> {
-  const url = normalizeCrawlUrl(rawUrl);
-  const client = await getBrowserClient();
+export async function ensureJobPage(
+  client: CdpClient,
+): Promise<{ targetId: string; sessionId: string }> {
   const targets = await listTargets();
 
   const reusable = jobTabTargetId
@@ -233,13 +234,35 @@ export async function openUrlInCrawlBrowser(rawUrl: string): Promise<{ url: stri
       targetId: reusable.id,
       flatten: true,
     });
-    await client.send('Page.navigate', { url }, sessionId, 15_000);
-    await client.send('Target.activateTarget', { targetId: reusable.id }).catch(() => undefined);
-  } else {
-    const created = await client.send<{ targetId: string }>('Target.createTarget', { url });
-    jobTabTargetId = created.targetId;
-    await client.send('Target.activateTarget', { targetId: created.targetId }).catch(() => undefined);
+    return { targetId: reusable.id, sessionId };
   }
+
+  const created = await client.send<{ targetId: string }>('Target.createTarget', {
+    url: 'about:blank',
+  });
+  jobTabTargetId = created.targetId;
+
+  const { sessionId } = await client.send<{ sessionId: string }>('Target.attachToTarget', {
+    targetId: created.targetId,
+    flatten: true,
+  });
+  return { targetId: created.targetId, sessionId };
+}
+
+/**
+ * 用采集浏览器（带登录态）打开岗位链接。
+ *
+ * 复用上次打开的岗位标签页；不复用采集任务正在跑的标签页，避免打断采集。
+ */
+export async function openUrlInCrawlBrowser(
+  rawUrl: string,
+): Promise<{ url: string; loggedIn: boolean }> {
+  const url = normalizeCrawlUrl(rawUrl);
+  const client = await getBrowserClient();
+  const { targetId, sessionId } = await ensureJobPage(client);
+
+  await client.send('Page.navigate', { url }, sessionId, 15_000);
+  await client.send('Target.activateTarget', { targetId }).catch(() => undefined);
 
   // 给页面一点时间跳转，再读登录态
   await new Promise((resolve) => setTimeout(resolve, 1500));

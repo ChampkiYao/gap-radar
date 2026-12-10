@@ -63,7 +63,7 @@ function sendToPage<T>(
 }
 
 /** 在页面里执行表达式并取值。 */
-async function evaluate<T>(
+export async function evaluate<T>(
   client: CdpClient,
   sessionId: string,
   expression: string,

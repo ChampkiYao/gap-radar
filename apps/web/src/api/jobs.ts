@@ -6,6 +6,7 @@
  */
 
 import type {
+  BossJobDraft,
   ImportSummary,
   Job,
   JobFilters,
@@ -133,6 +134,16 @@ export function archiveStaleJobs(days: number): Promise<{ archived: number; days
 /** 粘贴 JD 后自动识别字段（规则解析，不花钱）。 */
 export function parseManualJd(text: string): Promise<ManualDraft> {
   return post<ManualDraft>('/jobs/manual/parse', { text });
+}
+
+/**
+ * 用采集浏览器打开 BOSS 岗位链接并抓取字段（不落库）。
+ *
+ * 会复用「项目打开岗位」的标签页；首次调用可能拉起采集浏览器，
+ * 慢的时候要等 20-30 秒（页面加载 + 轮询 DOM）。
+ */
+export function fetchBossDraft(url: string): Promise<BossJobDraft> {
+  return post<BossJobDraft>('/jobs/fetch-boss', { url });
 }
 
 /** 手动岗位保存请求体。 */

@@ -674,6 +674,9 @@ async function runTest(): Promise<void> {
 
           <div class="muted small">
             装法：书签栏右键 → 添加网页/新建书签 → 名称随意 → 网址粘贴脚本全文。之后在 BOSS 页面点一下即可。
+            <br>
+            BOSS 岗位现在也可以在岗位库「手动导入」里粘贴链接直接抓取（走采集浏览器，不用装书签）；
+            书签留给非 BOSS 平台或脚本抓不到的页面。
           </div>
         </el-card>
       </el-col>

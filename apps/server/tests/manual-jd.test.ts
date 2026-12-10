@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { parseManualJd } from '../src/services/jobs/manual';
+import { extractBossJobIdFromUrl, parseManualJd } from '../src/services/jobs/manual';
 
 describe('parseManualJd', () => {
   const text = `高级前端工程师
@@ -39,5 +39,18 @@ describe('parseManualJd', () => {
     expect(draft.salaryText).toBe('');
     expect(draft.degree).toBe('');
     expect(draft.city).toBe('');
+  });
+});
+
+describe('extractBossJobIdFromUrl', () => {
+  it('从 job_detail 链接里取出岗位 id', () => {
+    expect(
+      extractBossJobIdFromUrl('https://www.zhipin.com/job_detail/abc123XYZ.html?lid=1&securityId=x'),
+    ).toBe('abc123XYZ');
+  });
+
+  it('不是岗位详情链接就返回 null', () => {
+    expect(extractBossJobIdFromUrl('https://www.zhipin.com/web/geek/job?query=前端')).toBeNull();
+    expect(extractBossJobIdFromUrl('')).toBeNull();
   });
 });

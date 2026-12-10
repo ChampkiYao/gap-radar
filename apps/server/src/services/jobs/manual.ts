@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { Job, ManualDraft, ManualJobInput } from '@gap/shared';
+import type { Job, JobSource, ManualDraft, ManualJobInput } from '@gap/shared';
 import type { Db } from '../../db/client';
 import { canonicalizeSkill } from '../gap/skill-canonical';
 import { getJob } from './query';
@@ -122,23 +122,42 @@ function extractSkills(text: string): string[] {
 }
 
 /**
+ * 从 BOSS 岗位链接里取 encrypt_job_id：`/job_detail/<id>.html`。
+ *
+ * 拿到 id 就能跟采集来的岗位对上（source=boss + 唯一键），
+ * 不会因为「先手动导入、后采集到」出现两条。
+ */
+export function extractBossJobIdFromUrl(url: string): string | null {
+  return /\/job_detail\/([A-Za-z0-9~_-]+)\.html/.exec(url)?.[1] ?? null;
+}
+
+/** 非 BOSS 来源：同「岗位 + 公司 + JD」复用原来的 encrypt_job_id，避免重复入库。 */
+function manualEncryptId(db: Db, input: ManualJobInput): string {
+  const existing = db
+    .prepare(
+      "select encrypt_job_id from jobs where source = 'manual' and title = ? and company = ? and jd_text = ? limit 1",
+    )
+    .get(input.title, input.company, input.jdText) as
+    | { encrypt_job_id: string }
+    | undefined;
+
+  return existing?.encrypt_job_id ?? `manual-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+}
+
+/**
  * 落库。
  *
- * 同一个「岗位 + 公司 + JD 原文」再次粘贴时覆盖原记录，避免复制粘贴两遍出现两条。
+ * - 链接是 BOSS 岗位详情：按 `source=boss` 保存，同 id 的已采集岗位走 UPSERT 更新；
+ * - 其他来源：同一个「岗位 + 公司 + JD 原文」再次粘贴时覆盖原记录，
+ *   避免复制粘贴两遍出现两条。
  */
 export function createManualJob(db: Db, input: ManualJobInput): Job {
   const salary = parseSalary(input.salaryText);
   const now = new Date().toISOString();
 
-  const existing = db
-    .prepare(
-      "select id, encrypt_job_id from jobs where source = 'manual' and title = ? and company = ? and jd_text = ? limit 1",
-    )
-    .get(input.title, input.company, input.jdText) as
-    | { id: number; encrypt_job_id: string }
-    | undefined;
-
-  const encryptJobId = existing?.encrypt_job_id ?? `manual-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const bossJobId = extractBossJobIdFromUrl(input.url);
+  const source: JobSource = bossJobId ? 'boss' : 'manual';
+  const encryptJobId = bossJobId ?? manualEncryptId(db, input);
 
   db.prepare(
     `insert into jobs (
@@ -146,7 +165,7 @@ export function createManualJob(db: Db, input: ManualJobInput): Job {
        salary_text, salary_min, salary_max, salary_months,
        experience, degree, skills_json, jd_text, url, fetched_at
      ) values (
-       'manual', @encryptJobId, @title, @company, @city, @area,
+       @source, @encryptJobId, @title, @company, @city, @area,
        @salaryText, @salaryMin, @salaryMax, @salaryMonths,
        @experience, @degree, @skillsJson, @jdText, @url, @fetchedAt
      )
@@ -166,6 +185,7 @@ export function createManualJob(db: Db, input: ManualJobInput): Job {
        url = excluded.url,
        fetched_at = excluded.fetched_at`,
   ).run({
+    source,
     encryptJobId,
     title: input.title,
     company: input.company,
@@ -184,8 +204,8 @@ export function createManualJob(db: Db, input: ManualJobInput): Job {
   });
 
   const saved = db
-    .prepare("select id from jobs where source = 'manual' and encrypt_job_id = ?")
-    .get(encryptJobId) as { id: number } | undefined;
+    .prepare('select id from jobs where source = ? and encrypt_job_id = ?')
+    .get(source, encryptJobId) as { id: number } | undefined;
 
   const job = saved ? getJob(db, saved.id) : null;
   if (!job) throw new Error('手动岗位保存失败');

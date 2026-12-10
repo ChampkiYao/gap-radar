@@ -72,6 +72,15 @@ export const manualDraftSchema = z.object({
 
 export type ManualDraft = z.infer<typeof manualDraftSchema>;
 
+/** 从 BOSS 链接抓取的岗位草稿：比手动粘贴多区域、JD 原文和最终链接。 */
+export const bossJobDraftSchema = manualDraftSchema.extend({
+  area: z.string().default(''),
+  jdText: z.string().default(''),
+  url: z.string().default(''),
+});
+
+export type BossJobDraft = z.infer<typeof bossJobDraftSchema>;
+
 /** 岗位列表查询参数。 */
 export const jobQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
