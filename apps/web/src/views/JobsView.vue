@@ -834,15 +834,19 @@ async function saveManual(): Promise<void> {
             <template v-if="!store.query.archived">
               <el-button link type="primary" @click.stop="openApply(row)">投递</el-button>
               <el-button link type="primary" @click.stop="openRowInBrowser(row)">去 BOSS</el-button>
-              <el-dropdown trigger="click" class="row-more" @command="onRowCommand" @click.stop>
-                <el-button link>更多</el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item :command="'copy:' + row.id">复制链接</el-dropdown-item>
-                    <el-dropdown-item :command="'archive:' + row.id" divided>归档</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
+              <!-- 包一层 span 拦冒泡：el-dropdown 不会把 @click.stop 转发到根元素，
+                   直接写会冒到表格行、把详情抽屉一起打开 -->
+              <span class="row-more" @click.stop>
+                <el-dropdown trigger="click" @command="onRowCommand">
+                  <el-button link>更多</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item :command="'copy:' + row.id">复制链接</el-dropdown-item>
+                      <el-dropdown-item :command="'archive:' + row.id" divided>归档</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </span>
             </template>
             <el-button v-else link type="primary" @click.stop="restoreOne(row)">恢复</el-button>
           </template>
