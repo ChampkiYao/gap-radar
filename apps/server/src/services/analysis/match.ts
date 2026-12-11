@@ -13,21 +13,49 @@ import { chatJson } from '../llm/client';
 import { costOf, totalTokens } from '../llm/cost';
 import { buildRepairMessage, parseLlmMatch } from '../llm/parse';
 import { buildMatchMessages, computeScore } from '../llm/prompt';
+import {
+  correctMissingSkills,
+  isBasicSkill,
+  parseResumeProficiency,
+} from '../resume/proficiency';
 import type { LlmSettings } from '../settings/store';
 import { getGreetingPrompt } from '../settings/store';
 import { resolveOrSkills } from './or-skills';
 
 /** 「或」修正：JD 里 React 或 Vue 这类并列要求，会一个就不算缺口。 */
-function applyOrFix(match: LlmMatch, resume: Resume, jdText: string): LlmMatch {
+function applyOrFix(match: LlmMatch, satisfiedSkills: string[], jdText: string): LlmMatch {
   const { missingSkills } = resolveOrSkills({
     jdText,
     missingSkills: match.missingSkills,
-    satisfiedSkills: [...match.matchedSkills, ...resume.skills],
+    satisfiedSkills,
   });
 
   return missingSkills.length === match.missingSkills.length
     ? match
     : { ...match, missingSkills };
+}
+
+/**
+ * 熟练度修正：「仅了解」的技能不算已具备。
+ *
+ * 模型偶尔会把简历里「了解：TypeScript」当成会，放进 matchedSkills；
+ * 这里统一移回 missingSkills（prompt 已说明，这层是兜底）。
+ */
+function applyProficiencyFix(match: LlmMatch, basicKeys: readonly string[]): LlmMatch {
+  if (basicKeys.length === 0) return match;
+
+  const missingSkills = correctMissingSkills({
+    missing: match.missingSkills,
+    matched: match.matchedSkills,
+    basicKeys,
+  });
+  if (missingSkills.length === match.missingSkills.length) return match;
+
+  return {
+    ...match,
+    matchedSkills: match.matchedSkills.filter((skill) => !isBasicSkill(skill, basicKeys)),
+    missingSkills,
+  };
 }
 
 /** 一次单岗匹配的结果。 */
@@ -68,6 +96,10 @@ export async function matchJob(options: {
 }): Promise<MatchOutcome> {
   const { db, settings, resume, job } = options;
 
+  // 「仅了解」的技能不算已具备：既不能进 matchedSkills，也不能用来满足「或」关系
+  const proficiency = parseResumeProficiency(resume);
+  const satisfiedSkills = [...proficiency.proficient];
+
   // 自定义招呼语风格参与缓存 key：改了偏好，旧结果自动失效
   const greetingPrompt = getGreetingPrompt(db);
 
@@ -81,7 +113,11 @@ export async function matchJob(options: {
 
   const cached = readCache(db, key);
   if (cached) {
-    const fixed = applyOrFix(cached.match, resume, job.jdText);
+    const fixed = applyOrFix(
+      applyProficiencyFix(cached.match, proficiency.basicKeys),
+      [...cached.match.matchedSkills, ...satisfiedSkills],
+      job.jdText,
+    );
     return {
       match: fixed,
       score: computeScore(fixed.scores),
@@ -123,7 +159,8 @@ export async function matchJob(options: {
       (skill) => !bonusKeys.has(skill.toLowerCase().replace(/\s+/g, '')),
     ),
   };
-  parsed = applyOrFix(parsed, resume, job.jdText);
+  parsed = applyProficiencyFix(parsed, proficiency.basicKeys);
+  parsed = applyOrFix(parsed, [...parsed.matchedSkills, ...satisfiedSkills], job.jdText);
   writeCache(db, key, settings.model, parsed, tokens);
 
   return {

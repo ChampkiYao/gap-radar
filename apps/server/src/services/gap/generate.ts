@@ -15,11 +15,13 @@ import { resolveLearnCosts } from './learn-cost';
 import { canonicalizeSkill } from './skill-canonical';
 import { buildSkillTransfers } from './transfer';
 import { getResume } from '../resume/store';
+import { correctMissingSkills, parseResumeProficiency } from '../resume/proficiency';
 
 interface MatchRow {
   job_id: number;
   score: number;
   missing_skills_json: string;
+  matched_skills_json: string;
   salary_max: number | null;
   title: string;
   company: string;
@@ -69,8 +71,8 @@ export async function generateGapForAnalysis(
 
   const rows = db
     .prepare(
-      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company,
-              j.jd_text, j.skills_json
+      `select m.job_id, m.score, m.missing_skills_json, m.matched_skills_json,
+              j.salary_max, j.title, j.company, j.jd_text, j.skills_json
        from matches m join jobs j on j.id = m.job_id
        where m.analysis_id = ? and j.archived_at = ''${filter.sql}`,
     )
@@ -103,10 +105,19 @@ export async function generateGapForAnalysis(
     );
   }
 
+  // 「仅了解」的技能不算已具备：旧匹配里被模型算进 matchedSkills 的，按 JD 提及移回缺口
+  const resume = getResume(db, analysis.resume_id);
+  const basicKeys = resume ? parseResumeProficiency(resume).basicKeys : [];
+
   const matches = scoped.map((row) => ({
     jobId: row.job_id,
     score: row.score,
-    missingSkills: parseMissing(row.missing_skills_json),
+    missingSkills: correctMissingSkills({
+      missing: parseMissing(row.missing_skills_json),
+      matched: parseMissing(row.matched_skills_json),
+      basicKeys,
+      jdText: row.jd_text,
+    }),
   }));
 
   const jobs = new Map(
@@ -128,9 +139,9 @@ export async function generateGapForAnalysis(
   const learnCosts = await resolveLearnCosts(db, skills);
 
   // 同族迁移折扣：会 Vue 的人学 React 成本更低（只打折，不合并技能）
-  const resume = getResume(db, analysis.resume_id);
   const transfers = buildSkillTransfers({
-    resumeSkillNames: resume?.skills ?? [],
+    // 只用「熟练」技能打迁移折扣；「仅了解」不构成会
+    resumeSkillNames: resume ? parseResumeProficiency(resume).proficient : [],
     gapSkills: skills,
     learnCosts,
   });

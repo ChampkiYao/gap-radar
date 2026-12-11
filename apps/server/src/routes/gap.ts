@@ -21,6 +21,7 @@ import { buildGapMarkdown } from '../services/gap/markdown';
 import { canonicalizeSkill } from '../services/gap/skill-canonical';
 import { buildSkillTransfers } from '../services/gap/transfer';
 import { getActiveResume } from '../services/resume/store';
+import { parseResumeProficiency } from '../services/resume/proficiency';
 
 export const gapRouter: Router = Router();
 
@@ -65,6 +66,9 @@ gapRouter.get('/gap/global', async (req, res) => {
 
   // 合并报告按「当前启用简历」过滤：多份简历混算会把缺口和平均分带歪
   const resume = getActiveResume(db);
+  const proficiency = resume
+    ? parseResumeProficiency(resume)
+    : { proficient: [] as string[], basic: [] as string[], basicKeys: [] as string[] };
 
   let input: GlobalGapInput;
   try {
@@ -73,6 +77,7 @@ gapRouter.get('/gap/global', async (req, res) => {
       parsed.data.keyword,
       parseTagQuery(parsed.data.tags),
       resume?.id ?? null,
+      proficiency.basicKeys,
     );
   } catch (error) {
     throw badRequest(
@@ -93,7 +98,8 @@ gapRouter.get('/gap/global', async (req, res) => {
   const learnCosts = await resolveLearnCosts(db, skills);
 
   const transfers = buildSkillTransfers({
-    resumeSkillNames: resume?.skills ?? [],
+    // 只用「熟练」技能打迁移折扣；「仅了解」不构成会
+    resumeSkillNames: proficiency.proficient,
     gapSkills: skills,
     learnCosts,
   });

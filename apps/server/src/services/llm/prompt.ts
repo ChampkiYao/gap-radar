@@ -7,6 +7,7 @@
 
 import type { Job, Resume, SubScores } from '@gap/shared';
 import { SCORE_WEIGHTS } from '@gap/shared';
+import { parseResumeProficiency } from '../resume/proficiency';
 import type { ChatMessage } from './client';
 
 /** 简历文本截断上限：太长会显著推高成本，且超出模型注意力有效区间。 */
@@ -44,6 +45,9 @@ export function buildSystemPrompt(): string {
 
 规则：
 - 技能名统一用 JD 里的原始写法（JD 写 Vue3 就别写 Vue.js）。
+- 简历里区分「熟练」和「仅了解」：【熟练技能】才算已具备；【仅了解】不算掌握，
+  不要放进 matchedSkills；JD 硬性要求这类技能时放进 missingSkills，并在 cons 里注明「仅了解」。
+  写 pros/advice 时也不要说成「熟练 / 掌握」，只能说「了解 / 有接触」。
 - 严格区分「硬性要求」和「加分项」：JD 里出现「加分 / 优先 / 了解即可 / 非必须 / 有更好」的技能放进 bonusSkills，
   不要放进 missingSkills；missingSkills 只写硬性要求里缺的。
 - missingSkills 只写 JD 明确要求、简历确实没有的；不要脑补。
@@ -61,13 +65,18 @@ function renderResume(resume: Resume): string {
     })
     .join('\n');
 
+  const proficiency = parseResumeProficiency(resume);
+
   const text = [
     `【姓名】${resume.name}`,
     `【年限】${resume.years ?? '未知'} 年`,
     `【学历】${resume.degree || '未填写'}${resume.school ? `（${resume.school}${resume.major ? ` · ${resume.major}` : ''}）` : ''}`,
     `【城市】${resume.city || '未填写'}`,
     `【期望薪资】${resume.expectedSalary || '未填写'}`,
-    `【技能】${resume.skills.join('、') || '未填写'}`,
+    `【熟练技能】${proficiency.proficient.join('、') || '未填写'}`,
+    proficiency.basic.length > 0
+      ? `【仅了解（不算掌握，不要当作已具备）】${proficiency.basic.join('、')}`
+      : '',
     resume.works.length > 0
       ? `【工作经历】\n${resume.works
           .slice(0, 4)

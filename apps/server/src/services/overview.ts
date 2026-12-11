@@ -10,6 +10,7 @@ import { resolveLearnCostsSync } from './gap/learn-cost';
 import { canonicalizeSkill } from './gap/skill-canonical';
 import { buildSkillTransfers } from './gap/transfer';
 import { getActiveResume } from './resume/store';
+import { parseResumeProficiency } from './resume/proficiency';
 
 export function buildOverview(db: Db): OverviewData {
   const jobs = db
@@ -40,7 +41,11 @@ export function buildOverview(db: Db): OverviewData {
   let gaps: OverviewData['gaps'] = [];
   try {
     const activeResume = getActiveResume(db);
-    const input = collectGlobalGapInput(db, '', [], activeResume?.id ?? null);
+    // 「仅了解」不算已具备：缺口聚合要把这些技能移回缺口，迁移折扣也不能用它
+    const proficiency = activeResume
+      ? parseResumeProficiency(activeResume)
+      : { proficient: [] as string[], basic: [] as string[], basicKeys: [] as string[] };
+    const input = collectGlobalGapInput(db, '', [], activeResume?.id ?? null, proficiency.basicKeys);
     const skills = [
       ...new Set(
         input.matches
@@ -52,7 +57,7 @@ export function buildOverview(db: Db): OverviewData {
     const learnCosts = resolveLearnCostsSync(db, skills);
 
     const transfers = buildSkillTransfers({
-      resumeSkillNames: activeResume?.skills ?? [],
+      resumeSkillNames: proficiency.proficient,
       gapSkills: skills,
       learnCosts,
     });

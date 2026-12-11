@@ -14,6 +14,7 @@
 import type { Db } from '../../db/client';
 import type { JobBusinessTag } from '@gap/shared';
 import { computeBusinessTags } from '@gap/shared';
+import { correctMissingSkills } from '../resume/proficiency';
 import type { JobInput, MatchInput } from './aggregate';
 import { gapKeywordClause } from './generate';
 
@@ -21,6 +22,7 @@ interface MatchRow {
   job_id: number;
   score: number;
   missing_skills_json: string;
+  matched_skills_json: string;
   salary_max: number | null;
   title: string;
   company: string;
@@ -54,6 +56,7 @@ export function collectGlobalGapInput(
   keyword = '',
   tags: readonly JobBusinessTag[] = [],
   resumeId: string | null = null,
+  basicKeys: readonly string[] = [],
 ): GlobalGapInput {
   const filter = gapKeywordClause(keyword);
 
@@ -67,8 +70,8 @@ export function collectGlobalGapInput(
 
   const rows = db
     .prepare(
-      `select m.job_id, m.score, m.missing_skills_json, j.salary_max, j.title, j.company,
-              j.jd_text, j.skills_json
+      `select m.job_id, m.score, m.missing_skills_json, m.matched_skills_json,
+              j.salary_max, j.title, j.company, j.jd_text, j.skills_json
        from matches m join jobs j on j.id = m.job_id${resumeJoin}
        where j.archived_at = ''${filter.sql}${resumeWhere}
          and m.score = (
@@ -112,19 +115,29 @@ export function collectGlobalGapInput(
     throw new Error('当前筛选条件下没有匹配结果：放宽岗位方向 / 业务方向再试');
   }
 
+  // 旧匹配兜底：模型曾把「仅了解」的技能算成已具备，这里按 JD 是否提及移回缺口。
+  // 新批次在 matchJob 里已经修正过，这里不会重复加词。
+  const corrected = unique.map((row) => ({
+    row,
+    missing: correctMissingSkills({
+      missing: parseStringArray(row.missing_skills_json),
+      matched: parseStringArray(row.matched_skills_json),
+      basicKeys,
+      jdText: row.jd_text,
+    }),
+  }));
+
   const freq = new Map<string, number>();
-  for (const row of unique) {
-    for (const skill of parseStringArray(row.missing_skills_json)) {
+  for (const item of corrected) {
+    for (const skill of item.missing) {
       freq.set(skill, (freq.get(skill) ?? 0) + 1);
     }
   }
 
-  const matches: MatchInput[] = unique.map((row) => ({
-    jobId: row.job_id,
-    score: row.score,
-    missingSkills: parseStringArray(row.missing_skills_json).filter(
-      (skill) => (freq.get(skill) ?? 0) >= 3,
-    ),
+  const matches: MatchInput[] = corrected.map((item) => ({
+    jobId: item.row.job_id,
+    score: item.row.score,
+    missingSkills: item.missing.filter((skill) => (freq.get(skill) ?? 0) >= 3),
   }));
 
   const jobs = new Map<number, JobInput>(
