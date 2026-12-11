@@ -2,7 +2,7 @@
  * 缺口报告接口封装（含 Markdown 下载）。
  */
 
-import type { GapReport, JobBusinessTag } from '@gap/shared';
+import type { GapReport, JobBusinessTag, MarketRanking } from '@gap/shared';
 import { get, post } from './client';
 
 /** 为某个批次生成报告（keyword / tags 可选：只统计匹配方向的岗位）。 */
@@ -26,6 +26,11 @@ export function fetchGlobalGap(keyword = '', tags: JobBusinessTag[] = []): Promi
   if (tags.length > 0) params.set('tags', tags.join(','));
   const query = params.toString();
   return get<GapReport>(`/gap/global${query ? `?${query}` : ''}`);
+}
+
+/** 时代技能性价比榜（人工评级参考，不依赖岗位数据）。 */
+export function fetchMarketRanking(): Promise<MarketRanking> {
+  return get<MarketRanking>('/gap/market');
 }
 
 export interface RegenerateResult {

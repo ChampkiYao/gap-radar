@@ -137,3 +137,18 @@ export function canonicalizeSkill(raw: string): CanonicalSkill | null {
 export function skillKey(display: string): string {
   return display.toLowerCase().replace(/\s+/g, '');
 }
+
+/**
+ * 一组技能名 → 归一化 key 集合。
+ *
+ * 用来判断「简历已经会的技能不要再算缺口」：简历写 Vue3、岗位写 Vue，
+ * 归一化后都是 `vue`，不会出现「会 Vue3 不会 Vue」。
+ */
+export function canonicalKeySet(rawSkills: readonly string[]): Set<string> {
+  const keys = new Set<string>();
+  for (const raw of rawSkills) {
+    const canonical = canonicalizeSkill(raw);
+    if (canonical) keys.add(skillKey(canonical.display));
+  }
+  return keys;
+}

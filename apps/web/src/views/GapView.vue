@@ -7,7 +7,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { AnalysisDetail, GapReport, JobBusinessTag, SkillGap, SalaryBucket, Resume } from '@gap/shared';
+import type { AnalysisDetail, GapReport, JobBusinessTag, SkillGap, SalaryBucket, Resume, MarketRanking } from '@gap/shared';
 import { JOB_BUSINESS_TAGS } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
 import { fetchResumes } from '@/api/resumes';
@@ -15,6 +15,7 @@ import {
   downloadGapMarkdown,
   fetchGap,
   fetchGlobalGap,
+  fetchMarketRanking,
   generateGap,
   regenerateGaps,
 } from '@/api/gap';
@@ -62,6 +63,12 @@ const resumeScope = computed(() => {
 
 /** 薪资分布（全库，不受报告批次影响）。 */
 const salaryBuckets = ref<SalaryBucket[]>([]);
+
+/** 时代技能性价比榜（人工评级参考）。 */
+const marketRanking = ref<MarketRanking | null>(null);
+const marketItems = computed(() => marketRanking.value?.items.slice(0, 10) ?? []);
+const marketNote = computed(() => marketRanking.value?.note ?? '');
+const marketVersion = computed(() => marketRanking.value?.version ?? '参考');
 
 /** 缺口频率条形图：取 Top10，横向条形更好读。 */
 const gapChartOption = computed<EChartsOption>(() => {
@@ -117,6 +124,12 @@ onMounted(async () => {
     salaryBuckets.value = (await fetchSalaryDistribution()).buckets;
   } catch {
     salaryBuckets.value = [];
+  }
+
+  try {
+    marketRanking.value = await fetchMarketRanking();
+  } catch {
+    marketRanking.value = null;
   }
 });
 
@@ -452,6 +465,10 @@ function percent(rate: number): string {
                     <b>「了解」不算会</b>：简历里「了解：…」行的技能不算已掌握，
                     JD 硬性要求时仍算缺口；同族迁移折扣只用「熟练：」行的技能。
                   </li>
+                  <li>
+                    <b>会的不算缺口</b>：简历「熟练」技能归一化后直接从缺口剔除（Vue3 也算 Vue）；
+                    没收录进技能表的冷门词，覆盖不足 8 个岗位不参与排名（避免 Babel / Liquid 这类长尾占坑）。
+                  </li>
                   <li><b>出现率</b> = 缺这个技能的岗位数 ÷ 成功匹配岗位数。</li>
                   <li><b>薪资溢价</b> = 缺这个技能的岗位平均薪资上限 ÷ 全体平均薪资上限。</li>
                   <li><b>学习成本</b>：1=一周内、2=一个月、3=几个月；来自内置 80 条成本表，表外技能问一次 LLM 并缓存。</li>
@@ -482,6 +499,41 @@ function percent(rate: number): string {
             </div>
 
             <el-empty v-if="report.suggestions.length === 0" description="样本里没有明显缺口" :image-size="70" />
+          </el-card>
+
+          <el-card shadow="never" class="market-card">
+            <template #header>
+              <div class="card-header">
+                <span>时代技能性价比榜</span>
+                <span class="muted small">{{ marketVersion }}</span>
+              </div>
+            </template>
+
+            <div v-for="(item, index) in marketItems" :key="item.skill" class="market-item">
+              <div class="market-title">
+                <span class="rank">{{ index + 1 }}</span>
+                <span class="market-skill">{{ item.skill }}</span>
+                <span class="market-score mono-num">{{ item.score }}</span>
+              </div>
+              <div class="market-meta muted small">
+                <el-tag
+                  v-for="direction in item.directions"
+                  :key="direction"
+                  size="small"
+                  type="info"
+                  effect="plain"
+                  class="market-tag"
+                >
+                  {{ direction }}
+                </el-tag>
+                需求 {{ item.demand }}/5 · 趋势 {{ item.trend }}/5 · 成本
+                {{ item.learnCost === 1 ? '低' : item.learnCost === 2 ? '中' : '高' }}
+              </div>
+              <div class="market-note small">{{ item.note }}</div>
+            </div>
+
+            <div v-if="marketNote" class="muted small market-disclaimer">{{ marketNote }}</div>
+            <el-empty v-if="marketItems.length === 0" description="榜单加载失败，刷新重试" :image-size="60" />
           </el-card>
         </el-col>
       </el-row>
@@ -733,7 +785,58 @@ function percent(rate: number): string {
 }
 
 .suggest-card {
-  height: 100%;
+  /* 不再撑满整列：下面还要接「时代技能性价比榜」 */
+  height: auto;
+}
+
+.market-card {
+  margin-top: 16px;
+}
+
+.market-item {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+
+.market-item:last-of-type {
+  border-bottom: none;
+}
+
+.market-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.market-skill {
+  font-weight: 600;
+}
+
+.market-score {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+
+.market-meta {
+  margin-top: 4px;
+  line-height: 1.7;
+}
+
+.market-tag {
+  margin-right: 4px;
+}
+
+.market-note {
+  margin-top: 4px;
+  line-height: 1.6;
+}
+
+.market-disclaimer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  line-height: 1.6;
 }
 
 .suggestion {

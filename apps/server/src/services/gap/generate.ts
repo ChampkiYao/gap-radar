@@ -13,6 +13,7 @@ import { badRequest, notFound } from '../../lib/errors';
 import { buildGapPayload } from './aggregate';
 import { resolveLearnCosts } from './learn-cost';
 import { canonicalizeSkill } from './skill-canonical';
+import { canonicalKeySet } from './skill-canonical';
 import { buildSkillTransfers } from './transfer';
 import { getResume } from '../resume/store';
 import { correctMissingSkills, parseResumeProficiency } from '../resume/proficiency';
@@ -107,7 +108,10 @@ export async function generateGapForAnalysis(
 
   // 「仅了解」的技能不算已具备：旧匹配里被模型算进 matchedSkills 的，按 JD 提及移回缺口
   const resume = getResume(db, analysis.resume_id);
-  const basicKeys = resume ? parseResumeProficiency(resume).basicKeys : [];
+  const proficiency = resume
+    ? parseResumeProficiency(resume)
+    : { proficient: [] as string[], basic: [] as string[], basicKeys: [] as string[] };
+  const basicKeys = proficiency.basicKeys;
 
   const matches = scoped.map((row) => ({
     jobId: row.job_id,
@@ -141,7 +145,7 @@ export async function generateGapForAnalysis(
   // 同族迁移折扣：会 Vue 的人学 React 成本更低（只打折，不合并技能）
   const transfers = buildSkillTransfers({
     // 只用「熟练」技能打迁移折扣；「仅了解」不构成会
-    resumeSkillNames: resume ? parseResumeProficiency(resume).proficient : [],
+    resumeSkillNames: proficiency.proficient,
     gapSkills: skills,
     learnCosts,
   });
@@ -151,6 +155,8 @@ export async function generateGapForAnalysis(
     costUsd: analysis.cost_usd,
     learnCosts,
     transfers,
+    // 简历已经会的技能不算缺口（Vue3 归一化后也算 Vue）
+    ownedSkills: canonicalKeySet(proficiency.proficient),
   });
 
   const validated = gapReportPayloadSchema.safeParse(payload);

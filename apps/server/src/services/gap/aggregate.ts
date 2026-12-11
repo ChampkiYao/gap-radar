@@ -51,6 +51,13 @@ export interface AggregateOptions {
   ignoreSalaryLift?: boolean;
   /** 同族技能迁移折扣（key 为 normalize 后的技能名）。 */
   transfers?: ReadonlyMap<string, { from: string; cost: LearnCost }>;
+  /**
+   * 简历「熟练」技能的归一化 key 集合。
+   *
+   * 聚合时直接跳过这些技能：模型偶尔会把「Vue」判成缺口，
+   * 但简历里 Vue3 已经算会，归一化后是同一个技能。
+   */
+  ownedSkills?: ReadonlySet<string>;
 }
 
 /** 报告正文（不含 id / 时间 / 算法版本等存储字段）。 */
@@ -67,6 +74,14 @@ interface Bucket {
 
 /** 置信度满格所需的覆盖数。 */
 const FULL_CONFIDENCE_COUNT = 5;
+
+/**
+ * 未收录进技能表的长尾词，覆盖不足这个数就不参与排名。
+ *
+ * Babel / Liquid 这类偶尔被 JD 提到、但不像「通用技能」的词，
+ * 量少时会把真正的缺口挤下去；出现得足够多才值得看一眼。
+ */
+const UNKNOWN_MIN_COUNT = 8;
 
 const DEFAULT_COST: LearnCost = 2;
 
@@ -110,6 +125,8 @@ export function buildGapPayload(
       if (isNoiseSkill(canonical.display)) continue;
 
       const key = skillKey(canonical.display);
+      // 简历「熟练」里已有的技能不算缺口（Vue3 归一化后也是 vue）
+      if (options.ownedSkills?.has(key)) continue;
       if (seenSkills.has(key)) continue;
       seenSkills.add(key);
       const bucket = buckets.get(key) ?? {
@@ -149,6 +166,9 @@ export function buildGapPayload(
     const transfer = options.transfers?.get(gapNorm);
     const learnCost = transfer?.cost ?? originalLearnCost;
     const priority = computePriority(rate, salaryLift, learnCost, bucket.count);
+
+    // 长尾词过滤：没进技能表、覆盖又少的词不参与排名
+    if (!bucket.known && bucket.count < UNKNOWN_MIN_COUNT) continue;
 
     gaps.push({
       skill: bucket.display,

@@ -204,6 +204,36 @@ export interface GapReport {
   }>;
 }
 
+/**
+ * 市场技能性价比榜里的一条。
+ *
+ * 这份榜是人工评级的「时代趋势」参考，不来自用户的 BOSS 采样，
+ * 用来和「你的岗位市场缺口」对照着看。
+ */
+export interface MarketSkill {
+  skill: string;
+  /** 适合的方向标签，如 前端 / 中后台 / 广告投放 / 海外。 */
+  directions: string[];
+  /** 当下招聘热度（1-5）。 */
+  demand: number;
+  /** 未来 1-3 年趋势（1-5）。 */
+  trend: number;
+  learnCost: LearnCost;
+  /** 性价比分（0-100）：需求 40% + 趋势 35% + 省力 25%。 */
+  score: number;
+  /** 一句话：为什么值得补 / 适合谁。 */
+  note: string;
+}
+
+/** 时代技能性价比榜。 */
+export interface MarketRanking {
+  /** 评级口径版本，如 2026-12。 */
+  version: string;
+  /** 数据来源与局限说明。 */
+  note: string;
+  items: MarketSkill[];
+}
+
 /** 采集任务状态。 */
 export type CrawlStatus =
   | 'idle'

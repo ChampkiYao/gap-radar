@@ -102,3 +102,53 @@ describe('buildGapPayload', () => {
     expect(empty.summary.headline).toContain('没有发现缺口');
   });
 });
+
+describe('buildGapPayload 的简历与长尾过滤', () => {
+  const jobs = new Map<number, JobInput>([
+    [1, job(1, 20)],
+    [2, job(2, 20)],
+    [3, job(3, 20)],
+  ]);
+
+  const matches: MatchInput[] = [
+    { jobId: 1, score: 70, missingSkills: ['Vue', 'Vue Router', 'Babel'] },
+    { jobId: 2, score: 70, missingSkills: ['Vue', 'Babel'] },
+    { jobId: 3, score: 70, missingSkills: ['Babel'] },
+  ];
+
+  it('简历已熟练的技能（Vue3 归一化后是 Vue）不算缺口', () => {
+    const report = buildGapPayload(matches, jobs, {
+      jobCount: 3,
+      costUsd: 0,
+      learnCosts: new Map(),
+      ownedSkills: new Set(['vue', 'vuerouter']),
+    });
+
+    const names = report.gaps.map((gap) => gap.skill);
+    expect(names).not.toContain('Vue');
+    expect(names).not.toContain('Vue Router');
+  });
+
+  it('未知长尾词覆盖不足 8 个岗位时不参与排名，够了才显示', () => {
+    const few = buildGapPayload(matches, jobs, {
+      jobCount: 3,
+      costUsd: 0,
+      learnCosts: new Map(),
+    });
+    expect(few.gaps.map((gap) => gap.skill)).not.toContain('Babel');
+
+    const manyMatches: MatchInput[] = Array.from({ length: 8 }, (_item, index) => ({
+      jobId: index + 1,
+      score: 60,
+      missingSkills: ['Babel'],
+    }));
+    const manyJobs = new Map(manyMatches.map((match) => [match.jobId, job(match.jobId, 20)]));
+    const many = buildGapPayload(manyMatches, manyJobs, {
+      jobCount: 8,
+      costUsd: 0,
+      learnCosts: new Map(),
+    });
+
+    expect(many.gaps.map((gap) => gap.skill)).toContain('Babel');
+  });
+});

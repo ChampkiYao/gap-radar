@@ -18,7 +18,9 @@ import { collectGlobalGapInput } from '../services/gap/global';
 import type { GlobalGapInput } from '../services/gap/global';
 import { resolveLearnCosts } from '../services/gap/learn-cost';
 import { buildGapMarkdown } from '../services/gap/markdown';
+import { buildMarketRanking } from '../services/gap/market';
 import { canonicalizeSkill } from '../services/gap/skill-canonical';
+import { canonicalKeySet } from '../services/gap/skill-canonical';
 import { buildSkillTransfers } from '../services/gap/transfer';
 import { getActiveResume } from '../services/resume/store';
 import { parseResumeProficiency } from '../services/resume/proficiency';
@@ -51,6 +53,11 @@ function mapReportRow(row: ReportRow): GapReport {
     ...payload,
   };
 }
+
+/** GET /api/gap/market —— 时代技能性价比榜（人工评级参考，不依赖用户数据）。 */
+gapRouter.get('/gap/market', (_req, res) => {
+  res.json({ ok: true, data: buildMarketRanking() });
+});
 
 /** GET /api/gap/global —— 全库合并缺口（当前启用简历下，每个岗位取最高分的那次匹配）。 */
 gapRouter.get('/gap/global', async (req, res) => {
@@ -110,6 +117,8 @@ gapRouter.get('/gap/global', async (req, res) => {
     learnCosts,
     transfers,
     ignoreSalaryLift: true,
+    // 简历已经会的技能不算缺口（Vue3 归一化后也算 Vue）
+    ownedSkills: canonicalKeySet(proficiency.proficient),
   });
 
   const report: GapReport = {

@@ -8,6 +8,7 @@ import { buildGapPayload } from './gap/aggregate';
 import { collectGlobalGapInput } from './gap/global';
 import { resolveLearnCostsSync } from './gap/learn-cost';
 import { canonicalizeSkill } from './gap/skill-canonical';
+import { canonicalKeySet } from './gap/skill-canonical';
 import { buildSkillTransfers } from './gap/transfer';
 import { getActiveResume } from './resume/store';
 import { parseResumeProficiency } from './resume/proficiency';
@@ -68,6 +69,8 @@ export function buildOverview(db: Db): OverviewData {
       learnCosts,
       transfers,
       ignoreSalaryLift: true,
+      // 简历已经会的技能不算缺口（Vue3 归一化后也算 Vue）
+      ownedSkills: canonicalKeySet(proficiency.proficient),
     });
     gaps = payload.gaps.slice(0, 5).map((gap) => ({
       skill: gap.skill,
