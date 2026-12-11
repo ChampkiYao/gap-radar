@@ -14,7 +14,7 @@
 | JD 覆盖 | 283/283 有正文，平均 612 字 | 缺口分析可直接用 JD，不必补采详情 |
 | 薪资写法 | `10-15K`、`10-15K·13薪` 为主 | 需要 salary 解析器 + 保留原文 |
 | 技能字段 | `skills` 为 JSON 数组，如 `["HTML5","Vue",...]` | 可直接映射 `skills_json` |
-| 简历 | 姚冠祺 / 3 年前端 / 深圳 / 期望 11-14K | 可直接迁移为初始简历 |
+| 简历 | 示例候选人 / 3 年前端 / 深圳 / 期望 11-14K | 可直接迁移为初始简历 |
 | 历史匹配 | 223 岗（done）、223 岗（cancelled）、75 岗（done） | 可作对照基线：jobpilot 只做了 `count` 聚合（Java 21、MySQL 13、Redis 13…），我们的报告要在此基础上加「出现率 + 薪资关联 + 学习成本 + 优先级」 |
 | Node / pnpm | v24.17.0 / 11.21.0 | better-sqlite3 已有 Node 24 预编译包，实测安装成功 |
 | Chrome | `C:\Program Files\Google\Chrome\Application\chrome.exe` | Playwright 用 `channel: 'chrome'`，免下载 Chromium |
@@ -287,8 +287,8 @@ POST /api/jobs/import
 
 ```json
 { "ok": true, "data": {
-  "id": "rs_1", "name": "姚冠祺-3年-前端", "years": 3,
-  "summaryMd": "# 姚冠祺\n...", 
+  "id": "rs_1", "name": "示例候选人-3年-前端", "years": 3,
+  "summaryMd": "# 示例候选人\n...", 
   "skills": ["Vue3","Vite","Pinia","ECharts"],
   "projects": [{ "name": "多渠道广告投放管理系统", "role": "前端工程师",
                  "period": "2023-07 ~ 2026-04", "highlights": ["...","..."] }],
@@ -408,7 +408,7 @@ GET /api/analyses/an_01J...
 
 **③ 匹配工作台 `/analysis`**
 ```
-选简历 [姚冠祺▾] 范围 (全部/筛选结果/仅未匹配) 并发 [3]
+选简历 [示例候选人▾] 范围 (全部/筛选结果/仅未匹配) 并发 [3]
 [开始匹配]  → 进度条 137/283 · 失败 2 · 缓存 12 · 已花 $0.041
 结果表：分数圆环 | 公司/岗位 | 薪资 | 缺口技能 chips | [详情]
 ```

@@ -21,6 +21,8 @@
     "data:export": "node scripts/export-jobpilot.mjs",
     "data:import": "node scripts/import-jobs.mjs",
     "data:sync": "node scripts/export-jobpilot.mjs && node scripts/import-jobs.mjs",
+    "demo:seed": "node scripts/seed-demo.mjs",
+    "demo": "node scripts/start-demo.mjs",
     "verify": "pnpm type-check && pnpm lint && pnpm check:any && pnpm build && pnpm test"
   },
   "devDependencies": {
