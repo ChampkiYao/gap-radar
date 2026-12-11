@@ -7,8 +7,8 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { AnalysisDetail, GapReport, JobBusinessTag, SkillGap, SalaryBucket, Resume, MarketRanking } from '@gap/shared';
-import { JOB_BUSINESS_TAGS } from '@gap/shared';
+import type { AnalysisDetail, GapReport, JobBusinessTag, SkillGap, SalaryBucket, Resume, MarketRanking, MarketSkill } from '@gap/shared';
+import { JOB_BUSINESS_TAGS, personalizeMarket } from '@gap/shared';
 import { fetchAnalyses } from '@/api/analyses';
 import { fetchResumes } from '@/api/resumes';
 import {
@@ -66,9 +66,123 @@ const salaryBuckets = ref<SalaryBucket[]>([]);
 
 /** 时代技能性价比榜（人工评级参考）。 */
 const marketRanking = ref<MarketRanking | null>(null);
-const marketItems = computed(() => marketRanking.value?.items.slice(0, 10) ?? []);
 const marketNote = computed(() => marketRanking.value?.note ?? '');
 const marketVersion = computed(() => marketRanking.value?.version ?? '参考');
+
+/** 榜单视图：默认「对我而言」，可切回纯市场榜做对照。 */
+const marketMode = ref<'personal' | 'market'>('personal');
+const marketRefreshing = ref(false);
+const marketFetchedAt = ref('');
+
+/** 设置页里的目标方向（不等于当前筛选关键词）。 */
+const targetDirections = ref('');
+
+/** 简历正文里的熟练度标注（熟练 / 了解），仅用于市场榜打标。 */
+const summaryLevels = computed<{ proficient: string[]; basic: string[] }>(() => {
+  const markdown = activeResume.value?.summaryMd ?? '';
+  const proficient: string[] = [];
+  const basic: string[] = [];
+  const proficientLabels = new Set(['熟练', '掌握', '精通', '熟悉']);
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const match = /^[\s•·*\-]*(熟练|掌握|精通|熟悉|仅了解|初步了解|了解|接触过|看过)\s*[:：]\s*(.+)$/.exec(
+      line.trim(),
+    );
+    if (!match?.[1] || !match[2]) continue;
+
+    const skills = match[2]
+      .split(/[、,，;;]/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+
+    (proficientLabels.has(match[1]) ? proficient : basic).push(...skills);
+  }
+
+  return { proficient, basic };
+});
+
+/** 结构化技能 + 正文「熟练：」行。 */
+const proficientSkills = computed(() => [
+  ...(activeResume.value?.skills ?? []),
+  ...summaryLevels.value.proficient,
+]);
+
+const basicSkills = computed(() => summaryLevels.value.basic);
+
+const directionList = computed(() =>
+  targetDirections.value
+    .split(/[/、,，]/)
+    .map((item) => item.trim())
+    .filter(Boolean),
+);
+
+/** 简历全文（正文 + 项目 + 工作），用来判断某个技能「做过/接触过」，避免误报盲区。 */
+const resumeText = computed(() => {
+  const resume = activeResume.value;
+  if (!resume) return '';
+
+  return [
+    resume.summaryMd,
+    ...resume.projects.map((project) =>
+      [project.name, project.role, project.period, ...project.highlights].join(' '),
+    ),
+    ...resume.works.map((work) =>
+      [work.company, work.role, work.period, ...work.highlights].join(' '),
+    ),
+  ].join('\n');
+});
+
+/** 叠加简历/缺口/方向后的排序。 */
+const personalView = computed(() =>
+  marketRanking.value
+    ? personalizeMarket({
+        items: marketRanking.value.items,
+        proficient: proficientSkills.value,
+        basic: basicSkills.value,
+        gapSkills: report.value?.gaps.map((gap) => gap.skill) ?? [],
+        directions: directionList.value,
+        resumeText: resumeText.value,
+      })
+    : { items: [], blindSpots: [] },
+);
+
+interface MarketRow extends MarketSkill {
+  personalScore?: number;
+  tags?: string[];
+  reasons?: string[];
+}
+
+const marketRows = computed<MarketRow[]>(() => {
+  if (marketMode.value === 'market') return marketRanking.value?.items.slice(0, 10) ?? [];
+  return personalView.value.items.slice(0, 10);
+});
+
+const blindSpots = computed(() => personalView.value.blindSpots);
+
+const TAG_TEXT: Record<string, string> = {
+  owned: '已具备',
+  basic: '仅了解',
+  gap: '你的缺口',
+  direction: '方向匹配',
+};
+
+function tagText(tag: string): string {
+  return TAG_TEXT[tag] ?? tag;
+}
+
+/** 手动刷新：重拉榜单并按最新简历/缺口重排。 */
+async function refreshMarket(): Promise<void> {
+  marketRefreshing.value = true;
+  try {
+    marketRanking.value = await fetchMarketRanking();
+    marketFetchedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    ElMessage.success('榜单已刷新，已按最新简历和缺口重排');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '刷新失败');
+  } finally {
+    marketRefreshing.value = false;
+  }
+}
 
 /** 缺口频率条形图：取 Top10，横向条形更好读。 */
 const gapChartOption = computed<EChartsOption>(() => {
@@ -107,7 +221,9 @@ const salaryChartOption = computed<EChartsOption>(() => ({
 
 onMounted(async () => {
   try {
-    keyword.value = (await fetchProfileSettings()).targetDirections;
+    const settings = await fetchProfileSettings();
+    keyword.value = settings.targetDirections;
+    targetDirections.value = settings.targetDirections;
   } catch {
     // 没配置方向就按全部岗位
   }
@@ -504,16 +620,46 @@ function percent(rate: number): string {
           <el-card shadow="never" class="market-card">
             <template #header>
               <div class="card-header">
-                <span>时代技能性价比榜</span>
+                <span>技能性价比榜</span>
                 <span class="muted small">{{ marketVersion }}</span>
               </div>
             </template>
 
-            <div v-for="(item, index) in marketItems" :key="item.skill" class="market-item">
+            <div class="market-toolbar">
+              <el-radio-group v-model="marketMode" size="small">
+                <el-radio-button label="personal">对我而言</el-radio-button>
+                <el-radio-button label="market">通用市场</el-radio-button>
+              </el-radio-group>
+              <el-button
+                size="small"
+                text
+                type="primary"
+                :loading="marketRefreshing"
+                @click="refreshMarket"
+              >
+                刷新
+              </el-button>
+            </div>
+            <div class="muted small market-hint">
+              {{
+                marketMode === 'personal'
+                  ? '市场分 × 你的现状：已熟练降权，仅了解 / 你的缺口 / 目标方向加权。'
+                  : '纯市场评级，不读你的简历和缺口。'
+              }}
+              <span v-if="marketFetchedAt">· 上次刷新 {{ marketFetchedAt }}</span>
+            </div>
+
+            <div v-for="(item, index) in marketRows" :key="item.skill" class="market-item">
               <div class="market-title">
                 <span class="rank">{{ index + 1 }}</span>
                 <span class="market-skill">{{ item.skill }}</span>
-                <span class="market-score mono-num">{{ item.score }}</span>
+                <span class="market-score mono-num">
+                  {{
+                    marketMode === 'personal' && item.personalScore !== undefined
+                      ? item.personalScore
+                      : item.score
+                  }}
+                </span>
               </div>
               <div class="market-meta muted small">
                 <el-tag
@@ -528,12 +674,46 @@ function percent(rate: number): string {
                 </el-tag>
                 需求 {{ item.demand }}/5 · 趋势 {{ item.trend }}/5 · 成本
                 {{ item.learnCost === 1 ? '低' : item.learnCost === 2 ? '中' : '高' }}
+                <template v-if="marketMode === 'personal'">
+                  <el-tag
+                    v-for="tag in item.tags ?? []"
+                    :key="tag"
+                    size="small"
+                    :type="tag === 'owned' ? 'info' : 'success'"
+                    effect="plain"
+                    class="market-tag"
+                  >
+                    {{ tagText(tag) }}
+                  </el-tag>
+                </template>
               </div>
-              <div class="market-note small">{{ item.note }}</div>
+              <div class="market-note small">
+                {{ item.note }}
+                <span
+                  v-if="marketMode === 'personal' && item.reasons && item.reasons.length > 0"
+                  class="market-reason"
+                >
+                  {{ item.reasons.join('；') }}
+                </span>
+              </div>
             </div>
 
-            <div v-if="marketNote" class="muted small market-disclaimer">{{ marketNote }}</div>
-            <el-empty v-if="marketItems.length === 0" description="榜单加载失败，刷新重试" :image-size="60" />
+            <div v-if="marketMode === 'personal' && blindSpots.length > 0" class="market-blind">
+              <div class="section-label">市场看好、你还没纳入的</div>
+              <div v-for="item in blindSpots" :key="item.skill" class="market-blind-item">
+                <span>{{ item.skill }}</span>
+                <span class="mono-num muted">{{ item.score }}</span>
+              </div>
+              <div class="muted small market-blind-hint">
+                这几个没出现在你的熟练 / 了解 / 缺口 / 目标方向里。如果其中有你完全没考虑过的方向，
+                可能值得跳出当前路线看一眼——通用榜就是用来对抗信息茧房的。
+              </div>
+            </div>
+
+            <div v-if="marketMode === 'market' && marketNote" class="muted small market-disclaimer">
+              {{ marketNote }}
+            </div>
+            <el-empty v-if="marketRows.length === 0" description="榜单加载失败，刷新重试" :image-size="60" />
           </el-card>
         </el-col>
       </el-row>
@@ -836,6 +1016,44 @@ function percent(rate: number): string {
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--el-border-color-lighter);
+  line-height: 1.6;
+}
+
+.market-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.market-hint {
+  line-height: 1.6;
+  margin-bottom: 6px;
+}
+
+.market-reason {
+  display: block;
+  margin-top: 2px;
+  color: var(--el-color-primary);
+}
+
+.market-blind {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.market-blind-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.market-blind-hint {
+  margin-top: 6px;
   line-height: 1.6;
 }
 

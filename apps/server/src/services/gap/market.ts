@@ -21,6 +21,8 @@ import { learnCostSaving } from '@gap/shared';
 interface RawMarketSkill {
   skill: string;
   directions: string[];
+  /** 匹配别名：用来和简历技能、缺口技能对上（小写英文或中文）。 */
+  aliases: string[];
   demand: number;
   trend: number;
   learnCost: LearnCost;
@@ -38,6 +40,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: 'AI 应用开发（LLM / RAG / Agent）',
     directions: ['中后台', '广告投放', '游戏发行'],
+    aliases: ['llm', 'rag', 'agent', '大模型', '智能体'],
     demand: 5,
     trend: 5,
     learnCost: 2,
@@ -46,6 +49,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: 'TypeScript',
     directions: ['前端', '中后台', '海外'],
+    aliases: ['typescript', 'ts'],
     demand: 5,
     trend: 4,
     learnCost: 2,
@@ -54,6 +58,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: 'React',
     directions: ['海外', '中后台'],
+    aliases: ['react'],
     demand: 5,
     trend: 3,
     learnCost: 2,
@@ -62,6 +67,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '性能优化（Core Web Vitals）',
     directions: ['前端', '海外'],
+    aliases: ['性能优化', 'core web vitals'],
     demand: 4,
     trend: 4,
     learnCost: 2,
@@ -70,6 +76,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '数据可视化进阶（ECharts 深度）',
     directions: ['中后台', '广告投放'],
+    aliases: ['echarts', '数据可视化'],
     demand: 4,
     trend: 3,
     learnCost: 1,
@@ -78,6 +85,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '广告投放平台 API / 归因',
     directions: ['广告投放', '游戏发行'],
+    aliases: ['巨量', '信息流', '归因', '投放平台'],
     demand: 4,
     trend: 3,
     learnCost: 2,
@@ -86,6 +94,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '数据分析（SQL / 指标体系）',
     directions: ['广告投放', '游戏发行', '中后台'],
+    aliases: ['sql', '数据分析', '指标体系'],
     demand: 4,
     trend: 3,
     learnCost: 2,
@@ -94,6 +103,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: 'Node.js（BFF / 工具链）',
     directions: ['中后台', '全栈'],
+    aliases: ['node.js', 'nodejs', 'node'],
     demand: 4,
     trend: 3,
     learnCost: 2,
@@ -102,6 +112,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '工程化（Vite / Monorepo / CI）',
     directions: ['中后台', '前端'],
+    aliases: ['vite', 'monorepo', 'ci', 'webpack', '工程化'],
     demand: 4,
     trend: 3,
     learnCost: 2,
@@ -110,6 +121,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '海外多语言 / SEO',
     directions: ['海外'],
+    aliases: ['seo', 'i18n', '国际化', '多语言'],
     demand: 3,
     trend: 3,
     learnCost: 1,
@@ -118,6 +130,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '测试（Vitest / Playwright）',
     directions: ['中后台', '前端'],
+    aliases: ['vitest', 'playwright', 'jest', '测试'],
     demand: 3,
     trend: 4,
     learnCost: 2,
@@ -126,6 +139,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '云原生基础（Docker / Nginx / CI）',
     directions: ['中后台', '全栈'],
+    aliases: ['docker', 'nginx', '云原生'],
     demand: 3,
     trend: 4,
     learnCost: 3,
@@ -134,6 +148,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '小程序 / 跨端（uni-app / Taro）',
     directions: ['前端'],
+    aliases: ['uni-app', 'taro', '小程序'],
     demand: 3,
     trend: 2,
     learnCost: 2,
@@ -142,6 +157,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: 'WebGL / 游戏前端（Cocos / Three.js）',
     directions: ['游戏发行'],
+    aliases: ['webgl', 'three.js', 'cocos'],
     demand: 3,
     trend: 3,
     learnCost: 3,
@@ -150,6 +166,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: 'Rust / WASM',
     directions: ['前沿'],
+    aliases: ['rust', 'wasm'],
     demand: 2,
     trend: 4,
     learnCost: 3,
@@ -158,6 +175,7 @@ const RAW: readonly RawMarketSkill[] = [
   {
     skill: '微前端 / 低代码',
     directions: ['中后台'],
+    aliases: ['微前端', '低代码'],
     demand: 2,
     trend: 2,
     learnCost: 3,
@@ -175,6 +193,7 @@ export function buildMarketRanking(): MarketRanking {
     return {
       skill: item.skill,
       directions: item.directions,
+      aliases: item.aliases,
       demand: item.demand,
       trend: item.trend,
       learnCost: item.learnCost,

@@ -214,6 +214,8 @@ export interface MarketSkill {
   skill: string;
   /** 适合的方向标签，如 前端 / 中后台 / 广告投放 / 海外。 */
   directions: string[];
+  /** 匹配用的别名（小写/中文都行），用来和简历技能、缺口技能对上。 */
+  aliases?: string[];
   /** 当下招聘热度（1-5）。 */
   demand: number;
   /** 未来 1-3 年趋势（1-5）。 */
