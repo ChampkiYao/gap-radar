@@ -10,7 +10,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { classifyBusinessTags, computeBusinessTags, jobQuerySchema } from '@gap/shared';
+import { JOB_BUSINESS_TAGS, classifyBusinessTags, computeBusinessTags, jobQuerySchema } from '@gap/shared';
 import { mapJobRow } from '../src/services/jobs/mapper';
 import { getJob, listJobs } from '../src/services/jobs/query';
 import { refreshStaleTags, syncJobTags } from '../src/services/jobs/tags';
@@ -73,6 +73,45 @@ describe('关键词判定规则', () => {
     expect(item?.keyword).toBe('电商');
     expect(item?.field).toBe('jd');
     expect(item?.snippet).toContain('跨境电商');
+  });
+
+  it('新标签：出海 / 金融 / 数据可视化都能按业务描述命中', () => {
+    // 跨境电商独立站 = 既电商又出海
+    const crossBorder = computeBusinessTags({ title: '前端开发', jdText: '负责跨境电商独立站的欧美市场' });
+    expect(crossBorder).toContain('电商');
+    expect(crossBorder).toContain('出海');
+
+    // 保险出单系统在 JD 里出现即为金融
+    expect(computeBusinessTags({ title: '前端开发', jdText: '负责财险承保与出单系统' })).toContain('金融');
+
+    // 大屏 / 驾驶舱是可视化方向的强信号
+    expect(computeBusinessTags({ title: '前端开发', jdText: '负责数据可视化大屏与驾驶舱' })).toContain(
+      '数据可视化',
+    );
+    expect(computeBusinessTags({ title: '前端开发', jdText: '用 ECharts 做数据看板' })).toContain(
+      '数据可视化',
+    );
+  });
+
+  it('新标签同样守弱词规则：JD 里只说「结算」「海外」「图表」不算', () => {
+    expect(computeBusinessTags({ title: '前端开发', jdText: '对接结算流程与账务核对' })).not.toContain('金融');
+    expect(computeBusinessTags({ title: '前端开发', jdText: '偶尔配合海外客户时区' })).not.toContain('出海');
+    expect(computeBusinessTags({ title: '前端开发', jdText: '渲染图表列表' })).not.toContain('数据可视化');
+  });
+
+  it('「支付宝小程序」不是金融：支付功能开发 ≠ 金融行业', () => {
+    expect(
+      computeBusinessTags({ title: '前端开发', jdText: '熟悉微信小程序、支付宝小程序等平台开发规范' }),
+    ).not.toContain('金融');
+    // 真的金融业务仍然命中
+    expect(computeBusinessTags({ title: '前端开发', jdText: '负责支付系统与清结算平台' })).toContain('金融');
+  });
+
+  it('标签顺序就是筛选框顺序：游戏、AI 排在最前', () => {
+    expect(JOB_BUSINESS_TAGS[0]).toBe('游戏');
+    expect(JOB_BUSINESS_TAGS[1]).toBe('AI');
+    // 外包放最后，方便做排除
+    expect(JOB_BUSINESS_TAGS[JOB_BUSINESS_TAGS.length - 1]).toBe('外包');
   });
 });
 

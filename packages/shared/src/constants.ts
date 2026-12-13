@@ -209,7 +209,21 @@ export function learnCostSaving(cost: LearnCost): number {
 }
 
 // ---- 岗位业务标签 ----
-export const JOB_BUSINESS_TAGS = ['广告投放', '游戏', '中后台', '电商', 'AI', '外包'] as const;
+/**
+ * 岗位业务标签。**数组顺序就是筛选下拉的显示顺序**（岗位库和缺口报告都 v-for 它）。
+ * 排在前面的是你最想投的方向；「外包」放最后，通常拿它做排除。
+ */
+export const JOB_BUSINESS_TAGS = [
+  '游戏',
+  'AI',
+  '广告投放',
+  '中后台',
+  '电商',
+  '出海',
+  '金融',
+  '数据可视化',
+  '外包',
+] as const;
 
 export type JobBusinessTag = (typeof JOB_BUSINESS_TAGS)[number];
 
@@ -218,11 +232,15 @@ export type JobBusinessTag = (typeof JOB_BUSINESS_TAGS)[number];
  * 词表改动后要把 TAG_RULES_VERSION 加一，服务启动时会按版本重算库里已存的标签。
  */
 export const BUSINESS_TAG_STRONG_KEYWORDS: Record<JobBusinessTag, string[]> = {
-  广告投放: ['买量', '巨量', '磁力引擎', '腾讯广告', '广点通', '信息流', '广告投放'],
   游戏: ['游戏', '手游', '页游', '端游'],
+  AI: ['AI', 'AIGC', '大模型', 'LLM', 'Agent', 'RAG', '人工智能', '机器学习', '深度学习', '智能体'],
+  广告投放: ['买量', '巨量', '磁力引擎', '腾讯广告', '广点通', '信息流', '广告投放'],
   中后台: ['中后台', '管理后台', '后台管理', '中台', 'B端', 'SaaS'],
   电商: ['电商', '跨境', '电商运营', '店铺运营'],
-  AI: ['AI', 'AIGC', '大模型', 'LLM', 'Agent', 'RAG', '人工智能', '机器学习', '深度学习', '智能体'],
+  出海: ['出海', '海外市场', '海外业务', 'i18n', '多语言', '独立站', 'Google SEO', '谷歌SEO', 'Shopify', '亚马逊', 'Amazon', '跨境电商'],
+  // 注意不要写「支付」：会命中「支付宝小程序」，那是支付功能开发不是金融业
+  金融: ['金融', '银行', '保险', '证券', '基金', '风控', '信贷', '理财', '清算', '财险', '人寿', '券商', '金融科技', '支付系统', '支付平台', '收单', '清结算'],
+  数据可视化: ['数据可视化', '可视化大屏', '大屏', '驾驶舱', '数据看板', 'BI', 'ECharts'],
   外包: ['外包', '驻场', '派遣', '外派', '人力外包', '项目制', '人力服务'],
 };
 
@@ -232,10 +250,14 @@ export const BUSINESS_TAG_STRONG_KEYWORDS: Record<JobBusinessTag, string[]> = {
  * AI 被判成 203 个的主要来源。
  */
 export const BUSINESS_TAG_WEAK_KEYWORDS: Partial<Record<JobBusinessTag, string[]>> = {
-  广告投放: ['广告', '投放'],
   游戏: ['发行'],
+  AI: [],
+  广告投放: ['广告', '投放'],
   中后台: ['后台', '管理端'],
   电商: ['订单', '库存'],
+  出海: ['海外', '国际化', 'SEO', '外贸', '全球化'],
+  金融: ['结算', '账务', '交易'],
+  数据可视化: ['图表', '报表', 'dashboard', '可视化'],
 };
 
 /** 合并视图：需要「这个词属于哪个标签」时用（筛选、提示文案）。 */
@@ -247,7 +269,7 @@ export const BUSINESS_TAG_KEYWORDS: Record<JobBusinessTag, string[]> = Object.fr
 ) as unknown as Record<JobBusinessTag, string[]>;
 
 /** 判定规则版本：改词表或规则就加一，启动时据此重算存量标签。 */
-export const TAG_RULES_VERSION = 4;
+export const TAG_RULES_VERSION = 6;
 
 /**
  * 只认标题/技能的标签：JD 里出现不算。
@@ -291,6 +313,7 @@ export const INDUSTRY_TO_TAG: Partial<Record<IndustryGuess, JobBusinessTag>> = {
   中后台: '中后台',
   电商: '电商',
   AI: 'AI',
+  金融: '金融',
 };
 
 /** 一次模型判定的结果。 */

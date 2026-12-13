@@ -665,6 +665,18 @@ async function saveManual(): Promise<void> {
         <el-button text type="primary" @click="showAdvanced = !showAdvanced">
           {{ showAdvanced ? '收起筛选' : '更多筛选' }}
         </el-button>
+        <!-- 业务标签常驻：高频筛选项，不折叠；顺序由 JOB_BUSINESS_TAGS 决定（游戏、AI 在最前） -->
+        <el-select
+          v-model="store.query.tags"
+          multiple
+          collapse-tags
+          collapse-tags-tooltip
+          placeholder="业务标签（可多选）"
+          class="w-240"
+          @change="store.applyFilters()"
+        >
+          <el-option v-for="tag in JOB_BUSINESS_TAGS" :key="tag" :label="tag" :value="tag" />
+        </el-select>
         <template v-if="showAdvanced">
         <el-select
           v-model="store.query.exp"
@@ -694,17 +706,6 @@ async function saveManual(): Promise<void> {
             :label="area"
             :value="area"
           />
-        </el-select>
-        <el-select
-          v-model="store.query.tags"
-          multiple
-          collapse-tags
-          collapse-tags-tooltip
-          placeholder="业务标签（可多选）"
-          class="w-200"
-          @change="store.applyFilters()"
-        >
-          <el-option v-for="tag in JOB_BUSINESS_TAGS" :key="tag" :label="tag" :value="tag" />
         </el-select>
         <el-select
           v-model="store.query.source"
