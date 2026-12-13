@@ -93,6 +93,14 @@ export function updateJobUrl(id: number, url: string): Promise<Job> {
   });
 }
 
+/** 岗位级外包标记；null = 恢复关键词自动判断。 */
+export function setJobOutsourcing(id: number, outsourcing: boolean | null): Promise<Job> {
+  return request<Job>(`/jobs/${id}/outsourcing`, {
+    method: 'PATCH',
+    body: JSON.stringify({ outsourcing }),
+  });
+}
+
 /** 导入 jobpilot 导出的 items。 */
 export function importJobs(items: unknown[]): Promise<ImportSummary> {
   return post<ImportSummary>('/jobs/import', { source: 'boss', items });

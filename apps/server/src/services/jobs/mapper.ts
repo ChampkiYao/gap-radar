@@ -28,8 +28,8 @@ export interface JobRow {
   jd_text: string;
   url: string;
   fetched_at: string;
-  /** left join outsourcing_flags：1=外包，0=非外包，null=没标记。 */
-  outsourcing_flag?: number | null;
+  /** 岗位级外包人工标记：1=外包，0=非外包，null/undefined=自动。 */
+  outsourcing_override?: number | null;
 }
 
 const skillsSchema = z.array(z.string());
@@ -50,9 +50,9 @@ export function mapJobRow(row: JobRow): Job {
   const skills = parseStringArray(row.skills_json);
   const heuristicTags = computeBusinessTags({ title: row.title, jdText: row.jd_text, skills });
 
-  // 外包：人工标记优先；没有标记才用关键词启发式
-  const flag = row.outsourcing_flag;
-  const outsourcing: Job['outsourcing'] = flag === 1 ? 'yes' : flag === 0 ? 'no' : 'auto';
+  // 外包：岗位级人工标记优先；没有标记才用关键词启发式
+  const override = row.outsourcing_override;
+  const outsourcing: Job['outsourcing'] = override === 1 ? 'yes' : override === 0 ? 'no' : 'auto';
   const tags: JobBusinessTag[] = heuristicTags.filter((tag) => tag !== '外包');
   if (outsourcing === 'yes' || (outsourcing === 'auto' && heuristicTags.includes('外包'))) {
     tags.push('外包');

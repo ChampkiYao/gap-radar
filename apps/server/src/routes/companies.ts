@@ -9,7 +9,6 @@ import {
   getJobAuthenticity,
   listCompanies,
 } from '../services/companies/aggregate';
-import { listOutsourcingFlags, setOutsourcingFlag } from '../services/companies/outsourcing';
 
 export const companiesRouter: Router = Router();
 
@@ -19,29 +18,6 @@ companiesRouter.get('/companies', (req, res) => {
   if (!parsed.success) throw badRequest('q 不合法', parsed.error.issues);
 
   res.json({ ok: true, data: listCompanies(getDb(), parsed.data.q ?? '') });
-});
-
-/** GET /api/companies/outsourcing-flags —— 全部人工外包标记。 */
-companiesRouter.get('/companies/outsourcing-flags', (_req, res) => {
-  res.json({ ok: true, data: listOutsourcingFlags(getDb()) });
-});
-
-/**
- * PUT /api/companies/outsourcing-flags —— 设置/清除公司外包标记。
- *
- * 必须定义在 `/companies/:name` 之前，否则会被当成公司名。
- */
-companiesRouter.put('/companies/outsourcing-flags', (req, res) => {
-  const parsed = z
-    .object({
-      company: z.string().trim().min(1).max(120),
-      outsourcing: z.boolean().nullable(),
-    })
-    .safeParse(req.body ?? {});
-  if (!parsed.success) throw badRequest('需要 { company, outsourcing: true|false|null }', parsed.error.issues);
-
-  const saved = setOutsourcingFlag(getDb(), parsed.data.company, parsed.data.outsourcing);
-  res.json({ ok: true, data: saved });
 });
 
 /** GET /api/companies/:name */

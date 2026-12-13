@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -66,6 +66,10 @@ function migrate(db: Db): void {
   ensureColumn(db, 'resume', 'city', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'matches', 'greeting', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'jobs', 'archived_at', "TEXT NOT NULL DEFAULT ''");
+  // 岗位级外包人工标记：1=外包，0=非外包，NULL=按关键词自动判断
+  ensureColumn(db, 'jobs', 'outsourcing_override', 'INTEGER');
+  // 公司级标记已改为岗位级（v0.1 试行版未产生真实数据），直接清掉旧表
+  db.exec('drop table if exists outsourcing_flags');
   // 采集条件先补列，再做重建（重建 SQL 会带上这一列）
   ensureColumn(db, 'crawl_tasks', 'filters_json', "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, 'crawl_tasks', 'current_page', 'INTEGER NOT NULL DEFAULT 0');

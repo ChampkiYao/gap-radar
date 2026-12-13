@@ -18,7 +18,7 @@ import {
   updateJobUrl,
 } from '@/api/jobs';
 import { fetchResumes } from '@/api/resumes';
-import { setOutsourcingFlag } from '@/api/companies';
+import { setJobOutsourcing } from '@/api/jobs';
 import { saveApplication } from '@/api/applications';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchTargetCompanies } from '@/api/targets';
@@ -283,7 +283,7 @@ function openRowInBrowser(row: JobListItem): void {
   void openInCrawlBrowser(row.url);
 }
 
-/** 公司外包标记：人工判断优先于关键词启发式。 */
+/** 岗位级外包标记：同一家公司可能既有自研岗也有外包岗，所以按岗位标。 */
 const outsourcingSaving = ref(false);
 
 async function markOutsourcing(value: string): Promise<void> {
@@ -293,9 +293,9 @@ async function markOutsourcing(value: string): Promise<void> {
   const flag = value === 'yes' ? true : value === 'no' ? false : null;
   outsourcingSaving.value = true;
   try {
-    await setOutsourcingFlag(job.company, flag);
+    await setJobOutsourcing(job.id, flag);
     ElMessage.success(
-      flag === null ? '已恢复自动判断' : flag ? '已标记为外包公司' : '已标记为非外包公司',
+      flag === null ? '已恢复自动判断' : flag ? '已标记为外包岗位' : '已标记为非外包岗位',
     );
     await store.openDetail(job.id);
     await store.load();
@@ -1164,7 +1164,7 @@ async function saveManual(): Promise<void> {
               </template>
             </el-dropdown>
 
-            <span class="muted small">公司级标记，应用到该公司所有岗位</span>
+            <span class="muted small">岗位级标记，只影响这个岗位</span>
           </div>
 
           <div class="drawer-section">

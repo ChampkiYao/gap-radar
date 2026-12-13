@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   jd_text        TEXT    NOT NULL DEFAULT '',
   url            TEXT    NOT NULL DEFAULT '',
   fetched_at     TEXT    NOT NULL,
+  -- 岗位级外包人工标记：1=外包，0=非外包，NULL=按关键词自动判断
+  outsourcing_override INTEGER,
   -- 软删除：过期清理 / 低性价比整理都只打时间戳，数据可恢复
   archived_at    TEXT    NOT NULL DEFAULT '',
   UNIQUE (source, encrypt_job_id)

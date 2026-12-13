@@ -25,6 +25,7 @@ import {
 import { getResume } from '../services/resume/store';
 import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
+import { setJobOutsourcing } from '../services/jobs/outsourcing';
 import { buildTriage, buildTriageAll } from '../services/jobs/triage';
 import { getProfileSettings } from '../services/settings/store';
 
@@ -233,6 +234,19 @@ jobsRouter.post('/jobs/:id/interview', async (req, res) => {
 
   const guide = await generateInterviewGuide(getDb(), id, parsed.data.resumeId);
   res.status(201).json({ ok: true, data: guide });
+});
+
+/** PATCH /api/jobs/:id/outsourcing —— 岗位级外包标记（人工优先于关键词）。 */
+jobsRouter.patch('/jobs/:id/outsourcing', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw badRequest('jobId 不合法');
+
+  const parsed = z.object({ outsourcing: z.boolean().nullable() }).safeParse(req.body ?? {});
+  if (!parsed.success) throw badRequest('需要 { outsourcing: true|false|null }', parsed.error.issues);
+
+  const job = setJobOutsourcing(getDb(), id, parsed.data.outsourcing);
+  if (!job) throw notFound('岗位不存在');
+  res.json({ ok: true, data: job });
 });
 
 /** PATCH /api/jobs/:id/url —— 给岗位补/改 BOSS 链接（手动岗位常用）。 */
