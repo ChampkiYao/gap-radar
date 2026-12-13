@@ -6,7 +6,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { InterviewGuide, JobListItem, ManualDraft, Resume } from '@gap/shared';
+import type { BusinessTagEvidence, InterviewGuide, JobListItem, ManualDraft, Resume } from '@gap/shared';
 import { JOB_BUSINESS_TAGS } from '@gap/shared';
 import {
   archiveJobs,
@@ -513,6 +513,29 @@ function isFresh(fetchedAt: string): boolean {
   return Date.now() - new Date(fetchedAt).getTime() <= 14 * 24 * 60 * 60 * 1000;
 }
 
+/** 标签依据里「命中在哪个字段」的中文说法。 */
+const TAG_FIELD_LABEL: Record<BusinessTagEvidence['field'], string> = {
+  title: '标题',
+  skills: '技能',
+  jd: '岗位描述',
+  manual: '手动标记',
+};
+
+/** 某个标签的判定依据；没有就返回 undefined（老数据还没回填）。 */
+function tagEvidenceOf(
+  job: { tagEvidence?: BusinessTagEvidence[] },
+  tag: string,
+): BusinessTagEvidence | undefined {
+  return job.tagEvidence?.find((item) => item.tag === tag);
+}
+
+/** 一句话说明「为什么给它打这个标签」。 */
+function tagEvidenceText(job: { tagEvidence?: BusinessTagEvidence[] }, tag: string): string {
+  const item = tagEvidenceOf(job, tag);
+  if (!item) return '这条是旧数据，还没有判定依据';
+  return `命中「${item.keyword}」（${TAG_FIELD_LABEL[item.field]}）：${item.snippet}`;
+}
+
 /** 复制一段面试文案。 */
 async function copyInterviewText(text: string): Promise<void> {
   try {
@@ -788,15 +811,20 @@ async function saveManual(): Promise<void> {
             <div class="job-title">{{ row.title }}</div>
             <div class="job-company">
               {{ row.company }} · {{ row.city }}{{ row.area ? `·${row.area}` : '' }}
-              <el-tag
+              <el-tooltip
                 v-for="tag in row.tags"
                 :key="tag"
-                size="small"
-                :type="tag === '外包' ? 'warning' : 'success'"
-                effect="plain"
+                :content="tagEvidenceText(row, tag)"
+                placement="top"
               >
-                {{ tag === '外包' && row.outsourcing === 'yes' ? '外包（已标记）' : tag }}
-              </el-tag>
+                <el-tag
+                  size="small"
+                  :type="tag === '外包' ? 'warning' : 'success'"
+                  effect="plain"
+                >
+                  {{ tag === '外包' && row.outsourcing === 'yes' ? '外包（已标记）' : tag }}
+                </el-tag>
+              </el-tooltip>
               <el-tag v-if="row.source === 'manual'" size="small" type="warning" effect="plain">
                 手动
               </el-tag>
@@ -1165,6 +1193,20 @@ async function saveManual(): Promise<void> {
             </el-dropdown>
 
             <span class="muted small">岗位级标记，只影响这个岗位</span>
+          </div>
+
+          <!-- 标签判定依据：每条标签命中了哪个词、出现在哪、原句是什么 -->
+          <div v-if="store.detail.tagEvidence?.length" class="tag-evidence">
+            <div class="muted small">标签依据：为什么给这个岗位打这些标签</div>
+            <div
+              v-for="item in store.detail.tagEvidence"
+              :key="`${item.tag}-${item.keyword}`"
+              class="evidence-row"
+            >
+              <el-tag size="small" effect="plain">{{ item.tag }}</el-tag>
+              <span class="muted small">命中「{{ item.keyword }}」· {{ TAG_FIELD_LABEL[item.field] }}</span>
+              <span class="evidence-snippet">{{ item.snippet }}</span>
+            </div>
           </div>
 
           <div class="drawer-section">
@@ -1546,5 +1588,28 @@ async function saveManual(): Promise<void> {
   margin-top: 4px;
   font-size: 12px;
   color: var(--el-color-primary);
+}
+
+/* 标签判定依据：一眼看清「命中什么词、在哪命中、原句是什么」 */
+.tag-evidence {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+
+.evidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.evidence-snippet {
+  flex: 1 1 100%;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  word-break: break-all;
 }
 </style>

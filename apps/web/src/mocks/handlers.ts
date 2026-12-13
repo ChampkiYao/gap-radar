@@ -25,7 +25,15 @@ const MOCK_JOBS: JobListItem[] = [
     degree: '本科',
     skills: ['HTML5', 'Vue', 'CSS', 'React', 'Node.js'],
     outsourcing: 'auto',
-    tags: ['广告投放'],
+    tags: ['AI'],
+    tagEvidence: [
+      {
+        tag: 'AI',
+        keyword: 'AI',
+        field: 'jd',
+        snippet: '…使用 AI 辅助开发…',
+      },
+    ],
     jdText: '岗位职责：负责 H5、小程序、Electron 等多端功能开发；使用 AI 辅助开发……',
     url: 'https://www.zhipin.com/job_detail/mock-001.html',
     fetchedAt: '2026-11-20T21:56:00+08:00',
@@ -49,6 +57,14 @@ const MOCK_JOBS: JobListItem[] = [
     skills: ['Vue3', 'Vite', 'Pinia', 'TypeScript'],
     outsourcing: 'auto',
     tags: ['中后台'],
+    tagEvidence: [
+      {
+        tag: '中后台',
+        keyword: '中后台',
+        field: 'jd',
+        snippet: '负责中后台系统开发…',
+      },
+    ],
     jdText: '负责中后台系统开发，要求熟悉 Vue3 生态与工程化。',
     url: 'https://www.zhipin.com/job_detail/mock-002.html',
     fetchedAt: '2026-11-20T21:57:00+08:00',
@@ -72,7 +88,15 @@ const MOCK_JOBS: JobListItem[] = [
     skills: ['Node.js', 'Express', 'MySQL', 'Redis'],
     outsourcing: 'auto',
     tags: ['电商'],
-    jdText: '负责订单与结算服务，要求熟悉 Node.js、MySQL 索引优化与 Redis 缓存。',
+    tagEvidence: [
+      {
+        tag: '电商',
+        keyword: '电商',
+        field: 'jd',
+        snippet: '负责跨境电商订单与结算服务…',
+      },
+    ],
+    jdText: '负责跨境电商订单与结算服务，要求熟悉 Node.js、MySQL 索引优化与 Redis 缓存。',
     url: 'https://www.zhipin.com/job_detail/mock-003.html',
     fetchedAt: '2026-11-20T21:58:00+08:00',
     matched: false,

@@ -7,6 +7,7 @@
  */
 
 import type { InterviewGuidePayload, ResumeAdvicePayload } from './schemas';
+import type { BusinessTagEvidence } from './constants';
 
 /** 招聘来源；`manual` 表示手动粘贴的非 BOSS 岗位。 */
 export type JobSource = 'boss' | 'manual';
@@ -40,6 +41,11 @@ export interface Job {
   /** ISO8601 时间戳。 */
   /** 业务标签：广告投放/游戏/中后台/电商/AI。 */
   tags: string[];
+  /**
+   * 每个标签的判定依据（命中词 + 字段 + 原句），用来回答「为什么给我打这个标签」。
+   * 和 tags 一一对应；缺依据的历史数据允许为空数组。
+   */
+  tagEvidence: BusinessTagEvidence[];
   fetchedAt: string;
 }
 

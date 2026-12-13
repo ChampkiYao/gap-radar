@@ -213,26 +213,188 @@ export const JOB_BUSINESS_TAGS = ['广告投放', '游戏', '中后台', '电商
 
 export type JobBusinessTag = (typeof JOB_BUSINESS_TAGS)[number];
 
-export const BUSINESS_TAG_KEYWORDS: Record<JobBusinessTag, string[]> = {
-  广告投放: ['广告', '投放', '买量', '巨量', '磁力', '腾讯广告', '广点通', '信息流'],
-  游戏: ['游戏', '发行', '手游', '页游'],
-  中后台: ['中后台', '管理后台', '后台管理', 'B端', '中台', 'SaaS'],
-  电商: ['电商', '跨境', '店铺', '订单'],
-  AI: ['AI', '大模型', 'LLM', 'Agent', 'RAG'],
+/**
+ * 强关键词：行业专属词，标题 / 技能 / JD 任一处命中就算。
+ * 词表改动后要把 TAG_RULES_VERSION 加一，服务启动时会按版本重算库里已存的标签。
+ */
+export const BUSINESS_TAG_STRONG_KEYWORDS: Record<JobBusinessTag, string[]> = {
+  广告投放: ['买量', '巨量', '磁力引擎', '腾讯广告', '广点通', '信息流', '广告投放'],
+  游戏: ['游戏', '手游', '页游', '端游'],
+  中后台: ['中后台', '管理后台', '后台管理', '中台', 'B端', 'SaaS'],
+  电商: ['电商', '跨境', '电商运营', '店铺运营'],
+  AI: ['AI', 'AIGC', '大模型', 'LLM', 'Agent', 'RAG', '人工智能', '机器学习', '深度学习', '智能体'],
   外包: ['外包', '驻场', '派遣', '外派', '人力外包', '项目制', '人力服务'],
 };
 
-/** 从标题/JD/技能里推断业务标签（可多个）。 */
+/**
+ * 弱关键词：太通用的词，只在标题或技能里出现才算。
+ * JD 里随口一句「配合活动广告」「处理订单」不算这个行业——这是过去 480 岗里
+ * AI 被判成 203 个的主要来源。
+ */
+export const BUSINESS_TAG_WEAK_KEYWORDS: Partial<Record<JobBusinessTag, string[]>> = {
+  广告投放: ['广告', '投放'],
+  游戏: ['发行'],
+  中后台: ['后台', '管理端'],
+  电商: ['订单', '库存'],
+};
+
+/** 合并视图：需要「这个词属于哪个标签」时用（筛选、提示文案）。 */
+export const BUSINESS_TAG_KEYWORDS: Record<JobBusinessTag, string[]> = Object.fromEntries(
+  JOB_BUSINESS_TAGS.map((tag) => [
+    tag,
+    [...(BUSINESS_TAG_STRONG_KEYWORDS[tag] ?? []), ...(BUSINESS_TAG_WEAK_KEYWORDS[tag] ?? [])],
+  ]),
+) as unknown as Record<JobBusinessTag, string[]>;
+
+/** 判定规则版本：改词表或规则就加一，启动时据此重算存量标签。 */
+export const TAG_RULES_VERSION = 4;
+
+/**
+ * 只认标题/技能的标签：JD 里出现不算。
+ *
+ * AI 是典型——JD 写「AI 搜索」「熟练使用 AI 编程工具」「懂 AI 优先」说的都是
+ * 岗位要求或业务能力，不代表公司在做 AI 行业。480 个岗位里按 JD 判 AI 会命中
+ * 197 个（四成），错得离谱；收窄到标题/技能后才是真的 AI 岗位。
+ * 其他标签（游戏/电商/中后台/广告投放）JD 命中通常是「跨境电商」「中后台系统」
+ * 这类业务描述，保留。
+ */
+export const TITLE_ONLY_TAGS: readonly JobBusinessTag[] = ['AI'];
+
+/** 一条标签判定的依据：命中了哪个词、出现在哪个字段、原句是什么。 */
+export interface BusinessTagEvidence {
+  tag: JobBusinessTag;
+  keyword: string;
+  /** 命中出现在哪个字段；manual 表示你手动标记的（如外包）。 */
+  field: 'title' | 'skills' | 'jd' | 'manual';
+  /** 命中原句（前后各截 12 字），方便一眼判断准不准。 */
+  snippet: string;
+}
+
+export interface BusinessTagResult {
+  tags: JobBusinessTag[];
+  evidence: BusinessTagEvidence[];
+}
+
+/** 否定前缀：命中位置前面几个字里出现这些词，就不算命中。 */
+const NEGATION_PREFIXES = ['非', '不是', '不涉及', '不含', '无需', '排除'];
+
+function snippetAround(text: string, index: number, length: number): string {
+  const start = Math.max(0, index - 12);
+  const end = Math.min(text.length, index + length + 12);
+  const raw = text.slice(start, end).replace(/\s+/g, ' ').trim();
+  return `${start > 0 ? '…' : ''}${raw}${end < text.length ? '…' : ''}`;
+}
+
+/** 命中位置前 4 个字符里有否定词就跳过，避免「非游戏行业」被判成游戏。 */
+function isNegated(text: string, index: number): boolean {
+  const before = text.slice(Math.max(0, index - 4), index);
+  return NEGATION_PREFIXES.some((prefix) => before.includes(prefix));
+}
+
+/** 纯 ASCII 关键词要求词边界，避免 email / detail / maintain 里冒出 AI。 */
+function findKeyword(text: string, keyword: string): number[] {
+  const lowerText = text.toLowerCase();
+  const lowerKeyword = keyword.toLowerCase();
+
+  if (/^[a-z0-9+#.]+$/.test(lowerKeyword)) {
+    const escaped = lowerKeyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'g');
+    return [...lowerText.matchAll(re)].map((match) => match.index ?? 0);
+  }
+
+  const hits: number[] = [];
+  let from = 0;
+  for (;;) {
+    const index = lowerText.indexOf(lowerKeyword, from);
+    if (index < 0) break;
+    hits.push(index);
+    from = index + lowerKeyword.length;
+  }
+  return hits;
+}
+
+function firstHitField(
+  text: string,
+  keywords: string[],
+  field: BusinessTagEvidence['field'],
+  tag: JobBusinessTag,
+): Omit<BusinessTagEvidence, 'tag'> | null {
+  if (!text) return null;
+
+  for (const keyword of keywords) {
+    for (const index of findKeyword(text, keyword)) {
+      if (isNegated(text, index)) continue;
+      if (isToolContext(text, index, keyword.length, tag)) continue;
+      return { keyword, field, snippet: snippetAround(text, index, keyword.length) };
+    }
+  }
+  return null;
+}
+
+/**
+ * 「刚需工具」语境：JD 里写「熟练使用 AI 编程工具」「借助 AI 辅助编码」，
+ * 说明的是岗位对工具的要求，不代表公司在做 AI 行业。命中词附近出现这些词就跳过。
+ *
+ * 反过来「负责 AI 产品的前端」「大模型平台」这类才留下——它描述业务，不描述工具。
+ */
+const TOOL_CONTEXT_HINTS: Partial<Record<JobBusinessTag, string[]>> = {
+  AI: ['编程工具', '编码工具', '写代码', '工具完成', '提升效率', 'copilot', 'coding'],
+};
+
+/** 命中位置前后 14 个字里是否出现「工具语境」词。 */
+function isToolContext(text: string, index: number, length: number, tag: JobBusinessTag): boolean {
+  const hints = TOOL_CONTEXT_HINTS[tag];
+  if (!hints) return false;
+
+  const window = text
+    .slice(Math.max(0, index - 14), Math.min(text.length, index + length + 14))
+    .toLowerCase();
+  return hints.some((hint) => window.includes(hint.toLowerCase()));
+}
+
+/**
+ * 从标题 / 技能 / JD 推断业务标签，并给出「为什么」。
+ *
+ * 三档置信度，越往下越宽松：
+ * 1. 标题命中（强或弱）→ 算；
+ * 2. 技能命中（强或弱）→ 算；
+ * 3. JD 命中**强关键词**→ 算；JD 只命中弱关键词 → 不算。
+ */
+export function classifyBusinessTags(input: {
+  title: string;
+  jdText?: string;
+  skills?: string[];
+}): BusinessTagResult {
+  const skillsText = (input.skills ?? []).join(' ');
+  const jdText = input.jdText ?? '';
+  const tags: JobBusinessTag[] = [];
+  const evidence: BusinessTagEvidence[] = [];
+
+  for (const tag of JOB_BUSINESS_TAGS) {
+    const strong = BUSINESS_TAG_STRONG_KEYWORDS[tag] ?? [];
+    const weak = BUSINESS_TAG_WEAK_KEYWORDS[tag] ?? [];
+    const titleOnly = TITLE_ONLY_TAGS.includes(tag);
+
+    const hit =
+      firstHitField(input.title, [...strong, ...weak], 'title', tag) ??
+      firstHitField(skillsText, [...strong, ...weak], 'skills', tag) ??
+      (titleOnly ? null : firstHitField(jdText, strong, 'jd', tag));
+
+    if (!hit) continue;
+    tags.push(tag);
+    evidence.push({ tag, ...hit });
+  }
+
+  return { tags, evidence };
+}
+
+/** 只要标签、不要依据时的简写（兼容旧调用）。 */
 export function computeBusinessTags(input: {
   title: string;
   jdText?: string;
   skills?: string[];
 }): JobBusinessTag[] {
-  const haystack = [input.title, input.jdText ?? '', ...(input.skills ?? [])].join(' ').toLowerCase();
-
-  return JOB_BUSINESS_TAGS.filter((tag) =>
-    BUSINESS_TAG_KEYWORDS[tag].some((keyword) => haystack.includes(keyword.toLowerCase())),
-  );
+  return classifyBusinessTags(input).tags;
 }
 
 // ---- 出发前确认清单 ----

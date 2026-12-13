@@ -25,6 +25,7 @@ import {
 import { getResume } from '../services/resume/store';
 import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
+import { refreshStaleTags } from '../services/jobs/tags';
 import { setJobOutsourcing } from '../services/jobs/outsourcing';
 import { buildTriage, buildTriageAll } from '../services/jobs/triage';
 import { getProfileSettings } from '../services/settings/store';
@@ -37,7 +38,10 @@ jobsRouter.get('/jobs', (req, res) => {
   if (!parsed.success) {
     throw badRequest('查询参数不合法', parsed.error.issues);
   }
-  res.json({ ok: true, data: listJobs(getDb(), parsed.data) });
+  const db = getDb();
+  // 新采集/导入的岗位还没算过业务标签，这里顺手补齐（只写派生列，不动原始数据）
+  refreshStaleTags(db);
+  res.json({ ok: true, data: listJobs(db, parsed.data) });
 });
 
 /** GET /api/jobs/filters —— 下拉框与滑条的取值范围。 */

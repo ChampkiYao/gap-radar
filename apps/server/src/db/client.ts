@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -68,6 +68,10 @@ function migrate(db: Db): void {
   ensureColumn(db, 'jobs', 'archived_at', "TEXT NOT NULL DEFAULT ''");
   // 岗位级外包人工标记：1=外包，0=非外包，NULL=按关键词自动判断
   ensureColumn(db, 'jobs', 'outsourcing_override', 'INTEGER');
+  // 业务标签派生列：判定搬到 JS（词边界/否定排除），SQL 只做 ',标签,' 精确匹配
+  ensureColumn(db, 'jobs', 'business_tags', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'jobs', 'tag_evidence_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'jobs', 'tag_rules_version', 'INTEGER NOT NULL DEFAULT 0');
   // 公司级标记已改为岗位级（v0.1 试行版未产生真实数据），直接清掉旧表
   db.exec('drop table if exists outsourcing_flags');
   // 采集条件先补列，再做重建（重建 SQL 会带上这一列）

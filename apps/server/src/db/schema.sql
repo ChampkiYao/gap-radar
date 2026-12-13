@@ -29,6 +29,13 @@ CREATE TABLE IF NOT EXISTS jobs (
   fetched_at     TEXT    NOT NULL,
   -- 岗位级外包人工标记：1=外包，0=非外包，NULL=按关键词自动判断
   outsourcing_override INTEGER,
+  -- 业务标签派生列：',游戏,AI,' 形式，筛选用 like '%,游戏,%' 精确匹配
+  -- 判定在 JS 里做（词边界 + 否定排除），SQL 只负责匹配结果，不再拼 like '%AI%'
+  business_tags     TEXT    NOT NULL DEFAULT '',
+  -- 每个标签的判定依据：[{tag,keyword,field,snippet}]，详情页用来解释「为什么」
+  tag_evidence_json TEXT    NOT NULL DEFAULT '[]',
+  -- 判定规则版本：词表/规则改动后加一，启动时据此重算存量
+  tag_rules_version INTEGER NOT NULL DEFAULT 0,
   -- 软删除：过期清理 / 低性价比整理都只打时间戳，数据可恢复
   archived_at    TEXT    NOT NULL DEFAULT '',
   UNIQUE (source, encrypt_job_id)

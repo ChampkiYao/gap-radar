@@ -84,17 +84,13 @@ function buildWhere(query: JobQuery): WhereParts {
     selectedTags.forEach((tag, tagIndex) => {
       if (tag === '外包') return;
 
-      const keywords = BUSINESS_TAG_KEYWORDS[tag as JobBusinessTag];
-      if (!keywords) return;
+      // 只接受已知标签；匹配走派生列 ',标签,' 的精确形式，
+      // 不再在 SQL 里 like '%AI%'（会命中 email / detail）
+      const knownTag = tag as JobBusinessTag;
+      if (!BUSINESS_TAG_KEYWORDS[knownTag]) return;
 
-      const clauses = keywords.map(
-        (_keyword, index) =>
-          `(j.title like @tag${tagIndex}_${index} or j.jd_text like @tag${tagIndex}_${index})`,
-      );
-      groups.push(`(${clauses.join(' or ')})`);
-      keywords.forEach((keyword, index) => {
-        params[`tag${tagIndex}_${index}`] = `%${keyword}%`;
-      });
+      groups.push(`j.business_tags like @tag${tagIndex}`);
+      params[`tag${tagIndex}`] = `%,${knownTag},%`;
     });
 
     if (groups.length > 0) conditions.push(`(${groups.join(' or ')})`);
