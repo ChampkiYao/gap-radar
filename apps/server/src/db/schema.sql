@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE INDEX IF NOT EXISTS idx_jobs_salary ON jobs (salary_min, salary_max);
 CREATE INDEX IF NOT EXISTS idx_jobs_city   ON jobs (city);
 
+-- 公司外包标记：人工判断优先于「外包/驻场」关键词启发式
+-- is_outsourcing: 1=外包，0=非外包（覆盖关键词误判）；没有记录时走自动判断
+CREATE TABLE IF NOT EXISTS outsourcing_flags (
+  company        TEXT PRIMARY KEY,
+  is_outsourcing INTEGER NOT NULL CHECK (is_outsourcing IN (0, 1)),
+  updated_at     TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS resume (
   id            TEXT PRIMARY KEY,
   name          TEXT NOT NULL,

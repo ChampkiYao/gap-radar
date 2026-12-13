@@ -97,6 +97,11 @@ export const jobQuerySchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /** 排除外包公司：人工标记优先，其次用关键词启发式。 */
+  excludeOutsourcing: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   /** 来源筛选：不传表示全部。 */
   source: z.enum(['boss', 'manual']).optional(),
   /** 只看投递中（已投/已读/面试/Offer）。 */

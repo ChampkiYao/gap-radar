@@ -75,10 +75,15 @@ function buildWhere(query: JobQuery): WhereParts {
   }
 
   const selectedTags = query.tags ?? [];
+  /** 外包标签单独处理：人工标记优先于关键词。 */
+  const wantsOutsourcing = selectedTags.includes('外包');
+
   if (selectedTags.length > 0) {
     const groups: string[] = [];
 
     selectedTags.forEach((tag, tagIndex) => {
+      if (tag === '外包') return;
+
       const keywords = BUSINESS_TAG_KEYWORDS[tag as JobBusinessTag];
       if (!keywords) return;
 
@@ -93,6 +98,17 @@ function buildWhere(query: JobQuery): WhereParts {
     });
 
     if (groups.length > 0) conditions.push(`(${groups.join(' or ')})`);
+  }
+
+  if (wantsOutsourcing) {
+    conditions.push(`(${OUTSOURCING_EXPR}) = 1`);
+    Object.assign(params, OUTSOURCING_PARAMS);
+  }
+
+  // 「排除外包」：人工标记 (0) 或启发式判定为外包的都不要
+  if (query.excludeOutsourcing) {
+    conditions.push(`(${OUTSOURCING_EXPR}) = 0`);
+    Object.assign(params, OUTSOURCING_PARAMS);
   }
   if (query.salaryMin !== undefined) {
     // 岗位上限 >= 期望下限，才算「够得着」
@@ -127,20 +143,38 @@ const BEST_SCORE_JOIN = `
   ) bm on bm.job_id = j.id
 `;
 
+/** 公司外包标记：人工标记优先，没标记才走关键词启发式。 */
+const OUTSOURCING_JOIN = 'left join outsourcing_flags f on f.company = j.company';
+
+const OUTSOURCING_KEYWORDS = BUSINESS_TAG_KEYWORDS['外包'];
+
+const OUTSOURCING_PARAMS: Record<string, string> = Object.fromEntries(
+  OUTSOURCING_KEYWORDS.map((keyword, index) => [`out${index}`, `%${keyword}%`]),
+);
+
+/** 外包判定：f.is_outsourcing（0/1）优先，null 时回退到关键词匹配。 */
+const OUTSOURCING_EXPR = `coalesce(f.is_outsourcing, case when (${OUTSOURCING_KEYWORDS.map(
+  (_keyword, index) =>
+    `j.title like @out${index} or j.jd_text like @out${index} or j.skills_json like @out${index}`,
+).join(' or ')}) then 1 else 0 end)`;
+
 /** 分页查询岗位列表。 */
 export function listJobs(db: Db, query: JobQuery): PageResult<JobListItem> {
   const where = buildWhere(query);
 
   const totalRow = db
-    .prepare(`select count(*) as total from jobs j ${BEST_SCORE_JOIN} ${where.clause}`)
+    .prepare(
+      `select count(*) as total from jobs j ${BEST_SCORE_JOIN} ${OUTSOURCING_JOIN} ${where.clause}`,
+    )
     .get(where.params) as { total: number } | undefined;
 
   const offset = (query.page - 1) * query.pageSize;
   const rows = db
     .prepare(
-      `select j.*, bm.best_score
+      `select j.*, bm.best_score, f.is_outsourcing as outsourcing_flag
        from jobs j
        ${BEST_SCORE_JOIN}
+       ${OUTSOURCING_JOIN}
        ${where.clause}
        ${ORDER_BY[query.sort]}
        limit @limit offset @offset`,
@@ -158,9 +192,13 @@ export function listJobs(db: Db, query: JobQuery): PageResult<JobListItem> {
 
 /** 单条详情（含 JD 全文）。 */
 export function getJob(db: Db, id: number): Job | null {
-  const row = db.prepare('select * from jobs where id = ?').get(id) as unknown as
-    | JobRow
-    | undefined;
+  const row = db
+    .prepare(
+      `select j.*, f.is_outsourcing as outsourcing_flag
+       from jobs j ${OUTSOURCING_JOIN}
+       where j.id = ?`,
+    )
+    .get(id) as unknown as JobRow | undefined;
   return row ? mapJobRow(row) : null;
 }
 

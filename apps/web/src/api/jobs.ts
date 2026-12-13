@@ -39,6 +39,8 @@ export interface JobListParams {
   freshDays?: number;
   /** true = 只看回收站（已归档）。 */
   archived?: boolean;
+  /** 排除外包公司（人工标记优先，其次关键词启发式）。 */
+  excludeOutsourcing?: boolean;
   page: number;
   pageSize: number;
   sort: 'salary_desc' | 'fetched_desc' | 'score_desc';
@@ -59,6 +61,7 @@ function buildQuery(params: JobListParams): string {
   if (params.minScore !== undefined) search.set('minScore', String(params.minScore));
   if (params.applyInProgress) search.set('applyInProgress', 'true');
   if (params.freshDays) search.set('freshDays', String(params.freshDays));
+  if (params.excludeOutsourcing) search.set('excludeOutsourcing', 'true');
   if (params.archived) search.set('archived', 'true');
   search.set('page', String(params.page));
   search.set('pageSize', String(params.pageSize));

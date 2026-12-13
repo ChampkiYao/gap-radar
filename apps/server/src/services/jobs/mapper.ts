@@ -5,7 +5,7 @@
  * 这样路由层只处理「已经干净」的数据，不用每个接口各写一遍转换。
  */
 
-import type { Job } from '@gap/shared';
+import type { Job, JobBusinessTag } from '@gap/shared';
 import { computeBusinessTags } from '@gap/shared';
 import { z } from 'zod';
 
@@ -28,6 +28,8 @@ export interface JobRow {
   jd_text: string;
   url: string;
   fetched_at: string;
+  /** left join outsourcing_flags：1=外包，0=非外包，null=没标记。 */
+  outsourcing_flag?: number | null;
 }
 
 const skillsSchema = z.array(z.string());
@@ -46,6 +48,15 @@ export function parseStringArray(raw: string): string[] {
 /** 把一行岗位转成 API 模型。 */
 export function mapJobRow(row: JobRow): Job {
   const skills = parseStringArray(row.skills_json);
+  const heuristicTags = computeBusinessTags({ title: row.title, jdText: row.jd_text, skills });
+
+  // 外包：人工标记优先；没有标记才用关键词启发式
+  const flag = row.outsourcing_flag;
+  const outsourcing: Job['outsourcing'] = flag === 1 ? 'yes' : flag === 0 ? 'no' : 'auto';
+  const tags: JobBusinessTag[] = heuristicTags.filter((tag) => tag !== '外包');
+  if (outsourcing === 'yes' || (outsourcing === 'auto' && heuristicTags.includes('外包'))) {
+    tags.push('外包');
+  }
 
   return {
     id: row.id,
@@ -62,7 +73,8 @@ export function mapJobRow(row: JobRow): Job {
     experience: row.experience,
     degree: row.degree,
     skills,
-    tags: computeBusinessTags({ title: row.title, jdText: row.jd_text, skills }),
+    tags,
+    outsourcing,
     jdText: row.jd_text,
     url: row.url,
     fetchedAt: row.fetched_at,

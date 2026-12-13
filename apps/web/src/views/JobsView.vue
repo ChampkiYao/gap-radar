@@ -18,6 +18,7 @@ import {
   updateJobUrl,
 } from '@/api/jobs';
 import { fetchResumes } from '@/api/resumes';
+import { setOutsourcingFlag } from '@/api/companies';
 import { saveApplication } from '@/api/applications';
 import { fetchInterviewGuide, generateInterviewGuide } from '@/api/interview';
 import { fetchTargetCompanies } from '@/api/targets';
@@ -280,6 +281,29 @@ function openRowInBrowser(row: JobListItem): void {
     return;
   }
   void openInCrawlBrowser(row.url);
+}
+
+/** 公司外包标记：人工判断优先于关键词启发式。 */
+const outsourcingSaving = ref(false);
+
+async function markOutsourcing(value: string): Promise<void> {
+  const job = store.detail;
+  if (!job) return;
+
+  const flag = value === 'yes' ? true : value === 'no' ? false : null;
+  outsourcingSaving.value = true;
+  try {
+    await setOutsourcingFlag(job.company, flag);
+    ElMessage.success(
+      flag === null ? '已恢复自动判断' : flag ? '已标记为外包公司' : '已标记为非外包公司',
+    );
+    await store.openDetail(job.id);
+    await store.load();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '标记失败');
+  } finally {
+    outsourcingSaving.value = false;
+  }
 }
 
 /** 分页变化：直接改 store 里的 page 再查。 */
@@ -718,6 +742,12 @@ async function saveManual(): Promise<void> {
         <el-checkbox v-model="store.query.archived" @change="store.applyFilters()">
           回收站（已归档）
         </el-checkbox>
+        <el-checkbox
+          v-model="store.query.excludeOutsourcing"
+          @change="store.applyFilters()"
+        >
+          排除外包
+        </el-checkbox>
         <el-button
           v-if="!store.query.archived"
           :disabled="selectedIds.length === 0"
@@ -762,10 +792,10 @@ async function saveManual(): Promise<void> {
                 v-for="tag in row.tags"
                 :key="tag"
                 size="small"
-                type="success"
+                :type="tag === '外包' ? 'warning' : 'success'"
                 effect="plain"
               >
-                {{ tag }}
+                {{ tag === '外包' && row.outsourcing === 'yes' ? '外包（已标记）' : tag }}
               </el-tag>
               <el-tag v-if="row.source === 'manual'" size="small" type="warning" effect="plain">
                 手动
@@ -1093,6 +1123,50 @@ async function saveManual(): Promise<void> {
             <el-tag type="info" effect="plain">{{ store.detail.city }}{{ store.detail.area }}</el-tag>
           </div>
 
+          <div class="drawer-company">
+            <span class="drawer-company-name">{{ store.detail.company }}</span>
+            <el-tag
+              v-if="store.detail.outsourcing === 'yes'"
+              size="small"
+              type="warning"
+              effect="plain"
+            >
+              外包（人工标记）
+            </el-tag>
+            <el-tag
+              v-else-if="store.detail.outsourcing === 'no'"
+              size="small"
+              type="success"
+              effect="plain"
+            >
+              非外包（人工标记）
+            </el-tag>
+            <el-tag
+              v-else-if="store.detail.tags.includes('外包')"
+              size="small"
+              type="warning"
+              effect="plain"
+            >
+              疑似外包（关键词）
+            </el-tag>
+            <el-tag v-else size="small" type="info" effect="plain">未发现外包信号</el-tag>
+
+            <el-dropdown trigger="click" class="outsourcing-action" @command="markOutsourcing">
+              <el-button text type="primary" size="small" :loading="outsourcingSaving">
+                标记公司
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="yes">标记为外包</el-dropdown-item>
+                  <el-dropdown-item command="no">标记为非外包</el-dropdown-item>
+                  <el-dropdown-item command="auto" divided>恢复自动判断</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+
+            <span class="muted small">公司级标记，应用到该公司所有岗位</span>
+          </div>
+
           <div class="drawer-section">
             <div class="section-label">
               打招呼
@@ -1341,6 +1415,22 @@ async function saveManual(): Promise<void> {
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 16px;
+}
+
+.drawer-company {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 16px;
+}
+
+.drawer-company-name {
+  font-weight: 600;
+}
+
+.outsourcing-action {
+  margin-left: 4px;
 }
 
 .drawer-section {

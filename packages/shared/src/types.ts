@@ -32,6 +32,11 @@ export interface Job {
   skills: string[];
   jdText: string;
   url: string;
+  /**
+   * 外包判定来源：auto=关键词启发式，yes=人工标记外包，no=人工标记非外包。
+   * tags 里的「外包」已经按这个字段修正过。
+   */
+  outsourcing: 'auto' | 'yes' | 'no';
   /** ISO8601 时间戳。 */
   /** 业务标签：广告投放/游戏/中后台/电商/AI。 */
   tags: string[];

@@ -24,6 +24,8 @@ interface QueryState {
   freshDays: number | '';
   /** 回收站：只看已归档岗位。 */
   archived: boolean;
+  /** 排除外包公司（人工标记优先）。 */
+  excludeOutsourcing: boolean;
   sort: 'salary_desc' | 'fetched_desc' | 'score_desc';
   page: number;
   pageSize: number;
@@ -43,6 +45,7 @@ function defaultQuery(): QueryState {
     minScore: '',
     freshDays: '',
     archived: false,
+    excludeOutsourcing: false,
     sort: 'fetched_desc',
     page: 1,
     pageSize: 20,
@@ -80,6 +83,7 @@ export const useJobsStore = defineStore('jobs', () => {
         minScore: query.minScore === '' ? undefined : query.minScore,
         freshDays: query.freshDays === '' ? undefined : query.freshDays,
         archived: query.archived,
+        excludeOutsourcing: query.excludeOutsourcing,
         page: query.page,
         pageSize: query.pageSize,
         sort: query.sort,
