@@ -260,12 +260,71 @@ export const TAG_RULES_VERSION = 4;
  */
 export const TITLE_ONLY_TAGS: readonly JobBusinessTag[] = ['AI'];
 
+// ---- 行业判定（LLM 批量补齐，给本地规则判不出来的岗位兜底） ----
+
+/**
+ * 模型只能从这里选。前五个与业务标签同名，命中后可以直接进筛选；
+ * 后面几个只作为「这家公司在什么行业」的信息展示，不参与标签筛选。
+ */
+export const INDUSTRY_GUESS_OPTIONS = [
+  '广告投放',
+  '游戏',
+  '中后台',
+  '电商',
+  'AI',
+  '企业服务',
+  '教育',
+  '金融',
+  '医疗健康',
+  '政务',
+  '物流',
+  '其他',
+  '未知',
+] as const;
+
+export type IndustryGuess = (typeof INDUSTRY_GUESS_OPTIONS)[number];
+
+/** 行业 → 业务标签的映射；不在表里的行业（企业服务/教育…）只展示不筛选。 */
+export const INDUSTRY_TO_TAG: Partial<Record<IndustryGuess, JobBusinessTag>> = {
+  广告投放: '广告投放',
+  游戏: '游戏',
+  中后台: '中后台',
+  电商: '电商',
+  AI: 'AI',
+};
+
+/** 一次模型判定的结果。 */
+export interface IndustryJudgement {
+  /** 判断出的行业；「未知」表示 JD 信息不足。 */
+  industry: IndustryGuess;
+  /** 0~1，模型自评；低于 0.5 的只展示不参与筛选。 */
+  confidence: number;
+  /** 一句依据，尽量引用 JD 原文。 */
+  reason: string;
+  source: 'llm';
+  model?: string;
+  at?: string;
+}
+
+/** 置信度低于这个值就不补进标签筛选，避免把瞎猜塞进筛选结果。 */
+export const INDUSTRY_TAG_MIN_CONFIDENCE = 0.5;
+
+/**
+ * 模型判的行业能补成哪个业务标签；补不出来（企业服务/教育…）或置信度太低就返回 null。
+ * 标签筛选和列表展示都用这个，保证「筛选能搜到」和「卡片上看得到」是同一套规则。
+ */
+export function industryTagOf(industry: IndustryJudgement | null): JobBusinessTag | null {
+  if (!industry) return null;
+  if (industry.confidence < INDUSTRY_TAG_MIN_CONFIDENCE) return null;
+  return INDUSTRY_TO_TAG[industry.industry] ?? null;
+}
+
 /** 一条标签判定的依据：命中了哪个词、出现在哪个字段、原句是什么。 */
 export interface BusinessTagEvidence {
   tag: JobBusinessTag;
   keyword: string;
-  /** 命中出现在哪个字段；manual 表示你手动标记的（如外包）。 */
-  field: 'title' | 'skills' | 'jd' | 'manual';
+  /** 命中出现在哪个字段；manual 表示你手动标记的（如外包），llm 表示模型判断的行业。 */
+  field: 'title' | 'skills' | 'jd' | 'manual' | 'llm';
   /** 命中原句（前后各截 12 字），方便一眼判断准不准。 */
   snippet: string;
 }

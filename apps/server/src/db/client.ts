@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -72,6 +72,8 @@ function migrate(db: Db): void {
   ensureColumn(db, 'jobs', 'business_tags', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'jobs', 'tag_evidence_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'jobs', 'tag_rules_version', 'INTEGER NOT NULL DEFAULT 0');
+  // 模型行业判定（批量补齐）：与 business_tags 分列，能区分「规则判的」和「模型猜的」
+  ensureColumn(db, 'jobs', 'industry_json', "TEXT NOT NULL DEFAULT ''");
   // 公司级标记已改为岗位级（v0.1 试行版未产生真实数据），直接清掉旧表
   db.exec('drop table if exists outsourcing_flags');
   // 采集条件先补列，再做重建（重建 SQL 会带上这一列）

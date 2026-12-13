@@ -26,6 +26,7 @@ import { getResume } from '../services/resume/store';
 import { generateInterviewGuide, latestInterviewGuide } from '../services/interview/guide';
 import { getJob, getJobFilters, listJobs } from '../services/jobs/query';
 import { refreshStaleTags } from '../services/jobs/tags';
+import { classifyIndustries, getIndustryProgress } from '../services/analysis/industry';
 import { setJobOutsourcing } from '../services/jobs/outsourcing';
 import { buildTriage, buildTriageAll } from '../services/jobs/triage';
 import { getProfileSettings } from '../services/settings/store';
@@ -47,6 +48,27 @@ jobsRouter.get('/jobs', (req, res) => {
 /** GET /api/jobs/filters —— 下拉框与滑条的取值范围。 */
 jobsRouter.get('/jobs/filters', (_req, res) => {
   res.json({ ok: true, data: getJobFilters(getDb()) });
+});
+
+/** GET /api/jobs/industry/progress —— 行业补齐进度（还剩多少、已判多少）。 */
+jobsRouter.get('/jobs/industry/progress', (_req, res) => {
+  res.json({ ok: true, data: getIndustryProgress(getDb()) });
+});
+
+const industryClassifySchema = z.object({
+  /** 一次处理多少个；前端循环调用，边跑边看进度。 */
+  limit: z.coerce.number().int().min(1).max(200).default(20),
+});
+
+/**
+ * POST /api/jobs/industry/classify —— 用模型给「规则判不出标签」的岗位补行业。
+ *
+ * 只处理 business_tags 为空且没判过的岗位；同一段 JD 走缓存，不会重复花钱。
+ */
+jobsRouter.post('/jobs/industry/classify', async (req, res) => {
+  const parsed = industryClassifySchema.safeParse(req.body ?? {});
+  if (!parsed.success) throw badRequest('参数不合法', parsed.error.issues);
+  res.json({ ok: true, data: await classifyIndustries(getDb(), { limit: parsed.data.limit }) });
 });
 
 const triageQuerySchema = z.object({

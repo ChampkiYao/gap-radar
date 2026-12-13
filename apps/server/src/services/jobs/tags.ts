@@ -9,9 +9,9 @@
  */
 
 import type { JobBusinessTag } from '@gap/shared';
-import { TAG_RULES_VERSION, classifyBusinessTags } from '@gap/shared';
+import { TAG_RULES_VERSION, classifyBusinessTags, industryTagOf } from '@gap/shared';
 import type { Db } from '../../db/client';
-import { encodeTagList, parseStringArray } from './row-utils';
+import { encodeTagList, parseIndustry, parseStringArray } from './row-utils';
 
 export { decodeTagList, encodeTagList, parseTagEvidence } from './row-utils';
 
@@ -20,20 +20,30 @@ interface TagSourceRow {
   title: string;
   jd_text: string;
   skills_json: string;
+  industry_json: string;
 }
 
-/** 算出一行岗位的标签与依据（纯函数，便于单测和回填复用）。 */
+/**
+ * 算出一行岗位的标签与依据（纯函数，便于单测和回填复用）。
+ *
+ * 规则判定之上再并入模型行业判定：模型说「游戏」且置信度够，就把「游戏」补进
+ * business_tags，筛选才搜得到。行业本身单独存在 industry_json，不被这里覆盖。
+ */
 export function computeTagPayload(row: {
   title: string;
   jdText: string;
   skillsJson: string;
+  industryJson?: string;
 }): { businessTags: string; evidenceJson: string; tags: JobBusinessTag[] } {
   const skills = parseStringArray(row.skillsJson);
-  const { tags, evidence } = classifyBusinessTags({
+  const { tags: ruleTags, evidence } = classifyBusinessTags({
     title: row.title,
     jdText: row.jdText,
     skills,
   });
+
+  const llmTag = industryTagOf(parseIndustry(row.industryJson));
+  const tags = llmTag && !ruleTags.includes(llmTag) ? [...ruleTags, llmTag] : ruleTags;
 
   return {
     businessTags: encodeTagList(tags),
@@ -45,7 +55,7 @@ export function computeTagPayload(row: {
 /** 重算单个岗位的派生标签列。 */
 export function syncJobTags(db: Db, id: number): void {
   const row = db
-    .prepare('select id, title, jd_text, skills_json from jobs where id = ?')
+    .prepare('select id, title, jd_text, skills_json, industry_json from jobs where id = ?')
     .get(id) as TagSourceRow | undefined;
   if (!row) return;
 
@@ -53,6 +63,7 @@ export function syncJobTags(db: Db, id: number): void {
     title: row.title,
     jdText: row.jd_text,
     skillsJson: row.skills_json,
+    industryJson: row.industry_json,
   });
 
   db.prepare(
@@ -79,7 +90,7 @@ export function syncJobTagsByEncryptId(db: Db, encryptJobId: string): void {
 export function refreshStaleTags(db: Db): number {
   const rows = db
     .prepare(
-      'select id, title, jd_text, skills_json from jobs where tag_rules_version <> ? or business_tags is null',
+      'select id, title, jd_text, skills_json, industry_json from jobs where tag_rules_version <> ? or business_tags is null',
     )
     .all(TAG_RULES_VERSION) as unknown as TagSourceRow[];
 

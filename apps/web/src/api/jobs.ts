@@ -106,6 +106,32 @@ export function importJobs(items: unknown[]): Promise<ImportSummary> {
   return post<ImportSummary>('/jobs/import', { source: 'boss', items });
 }
 
+/** 行业补齐进度：还剩多少要判、已判多少。 */
+export interface IndustryProgress {
+  pending: number;
+  judged: number;
+}
+
+export function fetchIndustryProgress(): Promise<IndustryProgress> {
+  return get<IndustryProgress>('/jobs/industry/progress');
+}
+
+/** 一批行业判定的结果。 */
+export interface IndustryBatchResult {
+  processed: number;
+  judged: number;
+  failed: number;
+  cached: number;
+  tokens: number;
+  costUsd: number;
+  pending: number;
+}
+
+/** 用模型给「规则判不出标签」的岗位补行业，一次一批（前端循环调用）。 */
+export function classifyIndustries(limit = 20): Promise<IndustryBatchResult> {
+  return post<IndustryBatchResult>('/jobs/industry/classify', { limit });
+}
+
 /** 岗位整理：按批次匹配结果分四档。 */
 export function fetchTriage(params: {
   analysisId: string;

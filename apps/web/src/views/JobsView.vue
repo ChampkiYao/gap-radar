@@ -519,6 +519,7 @@ const TAG_FIELD_LABEL: Record<BusinessTagEvidence['field'], string> = {
   skills: '技能',
   jd: '岗位描述',
   manual: '手动标记',
+  llm: '模型判断',
 };
 
 /** 某个标签的判定依据；没有就返回 undefined（老数据还没回填）。 */
@@ -534,6 +535,11 @@ function tagEvidenceText(job: { tagEvidence?: BusinessTagEvidence[] }, tag: stri
   const item = tagEvidenceOf(job, tag);
   if (!item) return '这条是旧数据，还没有判定依据';
   return `命中「${item.keyword}」（${TAG_FIELD_LABEL[item.field]}）：${item.snippet}`;
+}
+
+/** 置信度转百分比文案。 */
+function confidenceText(value: number): string {
+  return `${Math.round(value * 100)}%`;
 }
 
 /** 复制一段面试文案。 */
@@ -1193,6 +1199,21 @@ async function saveManual(): Promise<void> {
             </el-dropdown>
 
             <span class="muted small">岗位级标记，只影响这个岗位</span>
+          </div>
+
+          <!-- 模型行业判定：和规则标签分开显示，来源标清楚 -->
+          <div v-if="store.detail.industry" class="tag-evidence">
+            <div class="muted small">
+              模型判断行业（规则判不出标签时补充，不等于公司主营）
+            </div>
+            <div class="evidence-row">
+              <el-tag size="small" type="info" effect="plain">
+                {{ store.detail.industry.industry }}
+              </el-tag>
+              <span class="muted small">置信度 {{ confidenceText(store.detail.industry.confidence) }}</span>
+              <span class="muted small">{{ store.detail.industry.model }}</span>
+            </div>
+            <div class="evidence-snippet">{{ store.detail.industry.reason }}</div>
           </div>
 
           <!-- 标签判定依据：每条标签命中了哪个词、出现在哪、原句是什么 -->

@@ -6,8 +6,8 @@
  */
 
 import type { BusinessTagEvidence, Job, JobBusinessTag } from '@gap/shared';
-import { TAG_RULES_VERSION, classifyBusinessTags } from '@gap/shared';
-import { decodeTagList, parseStringArray, parseTagEvidence } from './row-utils';
+import { TAG_RULES_VERSION, classifyBusinessTags, industryTagOf } from '@gap/shared';
+import { decodeTagList, parseIndustry, parseStringArray, parseTagEvidence } from './row-utils';
 
 export { parseStringArray } from './row-utils';
 
@@ -38,6 +38,8 @@ export interface JobRow {
   tag_evidence_json?: string;
   /** 派生列：算这行时用的规则版本。 */
   tag_rules_version?: number | null;
+  /** 模型行业判定 JSON（批量补齐写入）。 */
+  industry_json?: string;
 }
 
 /** 把一行岗位转成 API 模型。 */
@@ -59,6 +61,20 @@ export function mapJobRow(row: JobRow): Job {
 
   const tags: JobBusinessTag[] = heuristicTags.filter((tag) => tag !== '外包');
   const tagEvidence: BusinessTagEvidence[] = heuristicEvidence.filter((item) => item.tag !== '外包');
+
+  // 模型行业判定：规则没判出来的标签这里补上，依据标明「模型判断」
+  // 注意 business_tags 里可能已经并入过这个标签（写库时合过），但依据列没有，这里要补依据
+  const industry = parseIndustry(row.industry_json);
+  const llmTag = industryTagOf(industry);
+  if (llmTag && industry && !tagEvidence.some((item) => item.tag === llmTag)) {
+    if (!tags.includes(llmTag)) tags.push(llmTag);
+    tagEvidence.push({
+      tag: llmTag,
+      keyword: industry.industry,
+      field: 'llm',
+      snippet: industry.reason || '模型根据岗位描述判断',
+    });
+  }
 
   if (outsourcing === 'yes' || (outsourcing === 'auto' && heuristicTags.includes('外包'))) {
     tags.push('外包');
@@ -97,6 +113,7 @@ export function mapJobRow(row: JobRow): Job {
     skills,
     tags,
     tagEvidence,
+    industry,
     outsourcing,
     jdText: row.jd_text,
     url: row.url,

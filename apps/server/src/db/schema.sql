@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   tag_evidence_json TEXT    NOT NULL DEFAULT '[]',
   -- 判定规则版本：词表/规则改动后加一，启动时据此重算存量
   tag_rules_version INTEGER NOT NULL DEFAULT 0,
+  -- 模型行业判定（批量补齐用）：{"industry","confidence","reason","source","model","at"}
+  -- 与 business_tags 分开存：这是「猜」，business_tags 是「判」，详情页能分清来源
+  industry_json     TEXT    NOT NULL DEFAULT '',
   -- 软删除：过期清理 / 低性价比整理都只打时间戳，数据可恢复
   archived_at    TEXT    NOT NULL DEFAULT '',
   UNIQUE (source, encrypt_job_id)

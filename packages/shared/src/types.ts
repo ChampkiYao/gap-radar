@@ -7,7 +7,7 @@
  */
 
 import type { InterviewGuidePayload, ResumeAdvicePayload } from './schemas';
-import type { BusinessTagEvidence } from './constants';
+import type { BusinessTagEvidence, IndustryJudgement } from './constants';
 
 /** 招聘来源；`manual` 表示手动粘贴的非 BOSS 岗位。 */
 export type JobSource = 'boss' | 'manual';
@@ -46,6 +46,11 @@ export interface Job {
    * 和 tags 一一对应；缺依据的历史数据允许为空数组。
    */
   tagEvidence: BusinessTagEvidence[];
+  /**
+   * 模型批量补齐的行业判定（没跑过为 null）。
+   * 和 tags 分开：tags 是规则/人工判的，这里是模型猜的，置信度低的不进筛选。
+   */
+  industry: IndustryJudgement | null;
   fetchedAt: string;
 }
 

@@ -15,10 +15,13 @@ import { fetchProfileSettings } from '@/api/settings';
 import {
   archiveJobs,
   archiveStaleJobs,
+  classifyIndustries,
+  fetchIndustryProgress,
   fetchJob,
   fetchStaleJobs,
   fetchTriage,
 } from '@/api/jobs';
+import type { IndustryBatchResult, IndustryProgress } from '@/api/jobs';
 
 const analyses = ref<AnalysisDetail[]>([]);
 const selectedAnalysisId = ref('');
@@ -33,6 +36,50 @@ const reviewVisible = ref(false);
 const staleDays = ref(30);
 const stale = ref<StalePreview | null>(null);
 const staleLoading = ref(false);
+
+/** 行业标签补齐：规则判不出标签的岗位交给模型猜行业。 */
+const industryProgress = ref<IndustryProgress>({ pending: 0, judged: 0 });
+const industryRunning = ref(false);
+const industryLast = ref<IndustryBatchResult | null>(null);
+const industryTotal = ref(0);
+
+async function loadIndustryProgress(): Promise<void> {
+  try {
+    industryProgress.value = await fetchIndustryProgress();
+  } catch {
+    // 进度拿不到不影响整理页其他功能，静默即可
+  }
+}
+
+/**
+ * 循环调用直到判完：每批 20 个，前端逐批更新进度，避免一个长请求超时。
+ * 某批全失败（judged 为 0）也停下，避免模型不可用时无限重试烧钱。
+ */
+async function runIndustryClassify(): Promise<void> {
+  industryRunning.value = true;
+  industryTotal.value = 0;
+  try {
+    for (;;) {
+      const batch = await classifyIndustries(20);
+      industryLast.value = batch;
+      industryTotal.value += batch.judged;
+      industryProgress.value = { pending: batch.pending, judged: industryProgress.value.judged + batch.judged };
+
+      if (batch.pending === 0 || batch.processed === 0 || batch.judged === 0) break;
+    }
+
+    if (industryTotal.value > 0) {
+      ElMessage.success(`本轮补了 ${industryTotal.value} 个岗位的行业标签`);
+    } else {
+      ElMessage.warning('这批岗位没判出来，看看模型是否可用');
+    }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '行业补齐失败');
+  } finally {
+    industryRunning.value = false;
+    await loadIndustryProgress();
+  }
+}
 
 /** 岗位详情弹窗。 */
 const detailVisible = ref(false);
@@ -109,6 +156,8 @@ const archiveCount = computed(
 const excludedVisible = ref(false);
 
 onMounted(async () => {
+  void loadIndustryProgress();
+
   try {
     keyword.value = (await fetchProfileSettings()).targetDirections;
   } catch {
@@ -268,6 +317,41 @@ function rowTagType(name: (typeof tabs)[number]['name']): 'success' | 'warning' 
 
         <span v-if="stale" class="muted small">
           {{ stale.count === 0 ? '没有过期岗位' : `样例：${stale.samples[0]?.title ?? ''} 等` }}
+        </span>
+      </div>
+    </el-card>
+
+    <el-card shadow="never" class="industry-card">
+      <template #header>
+        <div class="card-head">
+          <span>行业标签补齐</span>
+          <span class="muted small">
+            规则判不出标签的岗位，交给模型从岗位描述猜一个行业；置信度低于 0.5 只展示、不进筛选
+          </span>
+        </div>
+      </template>
+
+      <div class="controls">
+        <el-button
+          type="primary"
+          :loading="industryRunning"
+          :disabled="industryRunning || industryProgress.pending === 0"
+          @click="runIndustryClassify"
+        >
+          {{ industryRunning ? '处理中…' : '补齐行业标签' }}
+        </el-button>
+
+        <span class="muted small">
+          待判 {{ industryProgress.pending }} 个 · 已判 {{ industryProgress.judged }} 个
+        </span>
+
+        <span v-if="industryRunning && industryTotal > 0" class="muted small">
+          本轮已补 {{ industryTotal }} 个
+        </span>
+
+        <span v-if="industryLast" class="muted small">
+          上批：成功 {{ industryLast.judged }} · 失败 {{ industryLast.failed }} · 缓存命中
+          {{ industryLast.cached }} · 花费 ${{ industryLast.costUsd.toFixed(4) }}
         </span>
       </div>
     </el-card>
