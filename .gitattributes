@@ -1,0 +1,2 @@
+# Windows 批处理必须保持 CRLF：cmd 对 LF 行尾 + UTF-8 中文的 .bat 会解析乱码
+*.bat text eol=crlf

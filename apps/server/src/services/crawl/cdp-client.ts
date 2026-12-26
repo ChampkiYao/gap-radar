@@ -148,16 +148,42 @@ interface CdpResponse {
 /** 一条 CDP 连接。 */
 export class CdpClient {
   private nextId = 0;
-  private readonly pending = new Map<number, (message: CdpResponse) => void>();
+  private readonly pending = new Map<
+    number,
+    { resolve: (message: CdpResponse) => void; reject: (error: Error) => void }
+  >();
+  private closed = false;
 
   private constructor(private readonly ws: WebSocket) {
     ws.addEventListener('message', (event: MessageEvent) => {
       const message = JSON.parse(String(event.data)) as CdpResponse;
       if (typeof message.id === 'number') {
-        this.pending.get(message.id)?.(message);
+        this.pending.get(message.id)?.resolve(message);
         this.pending.delete(message.id);
       }
     });
+
+    // 浏览器被关掉/重启时连接会断。必须监听：不清掉缓存的连接，
+    // 下一次 getBrowserClient() 还会拿到这条死连接，createTarget 一直等到超时。
+    ws.addEventListener('close', () => this.handleClosed('连接被关闭'));
+    ws.addEventListener('error', () => this.handleClosed('连接出错'));
+  }
+
+  /** 连接还开着吗（下次发命令前先问这个）。 */
+  isAlive(): boolean {
+    return !this.closed && this.ws.readyState === 1;
+  }
+
+  private handleClosed(reason: string): void {
+    if (this.closed) return;
+    this.closed = true;
+
+    for (const entry of this.pending.values()) {
+      entry.reject(upstreamError(`调试连接已断开：${reason}，请重试`));
+    }
+    this.pending.clear();
+
+    if (cached === this) cached = null;
   }
 
   /** 连上调试口。 */
@@ -181,25 +207,53 @@ export class CdpClient {
     sessionId?: string,
     timeoutMs = 10_000,
   ): Promise<T> {
+    if (!this.isAlive()) {
+      resetClient();
+      return Promise.reject(upstreamError('浏览器调试连接已断开，请重试'));
+    }
+
     const id = ++this.nextId;
 
     return new Promise<T>((resolve, reject) => {
       // 页面崩溃/导航中时 CDP 可能永远不回包，必须自带超时，否则任务会挂死
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`${method} 超时（${timeoutMs}ms）`));
+        reject(
+          upstreamError(
+            `${method} 超时（${timeoutMs}ms）：采集浏览器没有响应，已重置连接，请重试`,
+          ),
+        );
+        // 浏览器可能已卡死/被关：丢掉缓存连接，下一次请求会重新连接或拉起浏览器
+        resetClient();
       }, timeoutMs);
 
-      this.pending.set(id, (message) => {
-        clearTimeout(timer);
-        if (message.error) {
-          reject(new Error(`${method} 失败：${message.error.message ?? 'unknown'}`));
-          return;
-        }
-        resolve((message.result ?? {}) as T);
+      this.pending.set(id, {
+        resolve: (message) => {
+          clearTimeout(timer);
+          if (message.error) {
+            reject(upstreamError(`${method} 失败：${message.error.message ?? 'unknown'}`));
+            return;
+          }
+          resolve((message.result ?? {}) as T);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
       });
 
-      this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+      try {
+        this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(
+          upstreamError(
+            `调试连接发送失败：${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+        resetClient();
+      }
     });
   }
 
@@ -210,39 +264,57 @@ export class CdpClient {
 }
 
 let cached: CdpClient | null = null;
+/** 正在启动/连接中的那次调用；并发请求共用它，避免同时拉起多个浏览器。 */
+let connecting: Promise<CdpClient> | null = null;
 
 /** 拿全局连接；没启动就自己拉一台并等调试口。 */
 export async function getBrowserClient(): Promise<CdpClient> {
+  // 缓存的连接可能已经死了（用户手动关了采集窗口、浏览器崩了）。
+  // 先用 /json/version 确认调试口还在，连不上就丢掉缓存重新来。
+  if (cached && (!cached.isAlive() || !(await probeDebug()))) {
+    resetClient();
+  }
   if (cached) return cached;
+  if (connecting) return connecting;
 
-  const waitForDebug = async (timeoutMs: number): Promise<boolean> => {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (await probeDebug()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-    return false;
-  };
+  const task = (async (): Promise<CdpClient> => {
+    const waitForDebug = async (timeoutMs: number): Promise<boolean> => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await probeDebug()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      return false;
+    };
 
-  if (!(await probeDebug())) {
-    launchChrome();
-    if (!(await waitForDebug(20_000))) {
-      // 常见原因：上次的浏览器进程还占着 profile。清掉再重试一次。
-      killProfileChrome();
-      resetClient();
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!(await probeDebug())) {
       launchChrome();
-
       if (!(await waitForDebug(20_000))) {
-        throw upstreamError(
-          '浏览器启动超时：可能上次的采集窗口还开着并占用 profile，请手动关掉采集窗口后重试',
-        );
+        // 常见原因：上次的浏览器进程还占着 profile。清掉再重试一次。
+        killProfileChrome();
+        resetClient();
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        launchChrome();
+
+        if (!(await waitForDebug(20_000))) {
+          throw upstreamError(
+            '浏览器启动超时：可能上次的采集窗口还开着并占用 profile，请手动关掉采集窗口后重试',
+          );
+        }
       }
     }
-  }
 
-  cached = await CdpClient.connect();
-  return cached;
+    const client = await CdpClient.connect();
+    cached = client;
+    return client;
+  })();
+
+  connecting = task;
+  try {
+    return await task;
+  } finally {
+    if (connecting === task) connecting = null;
+  }
 }
 
 /** 丢掉缓存的连接（浏览器被关掉后调用）。 */
