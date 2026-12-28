@@ -281,6 +281,10 @@ export interface CrawlTask {
   keyword: string;
   /** 推荐模式下没有关键词（为空字符串）。 */
   mode: CrawlMode;
+  /** 推荐模式可按 BOSS 的某条求职期望推荐（encryptExpectId）；空字符串 = 默认推荐。 */
+  expectId: string;
+  /** 期望的展示名，如「前端开发工程师 · 深圳 · 10-14K」，只用于界面显示。 */
+  expectName: string;
   city: string;
   maxPages: number;
   pagesDone: number;

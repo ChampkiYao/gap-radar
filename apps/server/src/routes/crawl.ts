@@ -9,7 +9,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/client';
 import { badRequest, notFound } from '../lib/errors';
-import { killProfileChrome, resetClient } from '../services/crawl/cdp-client';
+import { getBrowserClient, killProfileChrome, resetClient } from '../services/crawl/cdp-client';
+import { fetchExpectListApi, loadBossSession } from '../services/crawl/api';
 import { getLoginStatus, logoutCrawlSession, openLoginPage, openUrlInCrawlBrowser, verifyLogin } from '../services/crawl/session';
 import { pollQrLogin, startQrLogin } from '../services/crawl/qr-login';
 import {
@@ -37,9 +38,19 @@ const createSchema = z.object({
   // 推荐模式不需要关键词，所以这里放宽为可空，由 createCrawlTask 按 mode 校验
   keyword: z.string().trim().max(50).default(''),
   mode: z.enum(['search', 'recommend']).default('search'),
+  // 推荐模式可选：按某条求职期望推荐
+  expectId: z.string().max(200).default(''),
+  expectName: z.string().max(80).default(''),
   city: z.string().trim().min(1).max(20).default('深圳'),
   maxPages: z.coerce.number().int().min(1).max(10).default(5),
   filters: filtersSchema.default({}),
+});
+
+/** GET /api/crawl/expects —— 当前 BOSS 账号的求职期望列表（推荐页按它推荐）。 */
+crawlRouter.get('/crawl/expects', async (_req, res) => {
+  const client = await getBrowserClient();
+  const session = await loadBossSession(client);
+  res.json({ ok: true, data: await fetchExpectListApi(session) });
 });
 
 /** POST /api/crawl/open-url —— 用采集浏览器打开 BOSS 链接（带登录态）。 */

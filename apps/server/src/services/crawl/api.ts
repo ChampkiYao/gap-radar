@@ -211,13 +211,13 @@ export async function fetchSearchPageApi(
 /** 推荐页接口：BOSS 的「推荐」列表（/web/geek/jobs），按求职期望推荐、不需要关键词。 */
 export async function fetchRecommendPageApi(
   session: BossSession,
-  input: { city: string; page: number; filters: CrawlFilters },
+  input: { city: string; page: number; filters: CrawlFilters; expectId?: string },
 ): Promise<BossJobSummary[]> {
   const params = new URLSearchParams({
     page: String(input.page),
     pageSize: '15',
     city: CITY_CODES[input.city] ?? '101280600',
-    encryptExpectId: '',
+    encryptExpectId: input.expectId ?? '',
     mixExpectType: '',
     expectInfo: '',
   });
@@ -230,6 +230,53 @@ export async function fetchRecommendPageApi(
   assertCode(payload);
 
   return parseSearchPayload(payload);
+}
+
+/** BOSS 账号里的「求职期望」摘要（推荐页按它来推）。 */
+export interface BossExpectSummary {
+  /** 加密 id，推荐接口的 encryptExpectId 参数用它 */
+  id: string;
+  /** 展示名，如「前端开发工程师 · 深圳 · 10-14K」 */
+  name: string;
+}
+
+const expectListSchema = z.object({
+  code: z.number().optional(),
+  zpData: z
+    .object({
+      expectList: z
+        .array(
+          z.object({
+            encryptId: z.string(),
+            positionName: z.string().default(''),
+            locationName: z.string().default(''),
+            salary: z.string().default(''),
+          }),
+        )
+        .default([]),
+    })
+    .optional(),
+});
+
+/** 解析「求职期望」接口的返回（纯函数，便于单测）。 */
+export function parseExpectList(payload: unknown): BossExpectSummary[] {
+  const parsed = expectListSchema.safeParse(payload);
+  if (!parsed.success) return [];
+
+  return (parsed.data.zpData?.expectList ?? [])
+    .filter((item) => item.encryptId.length > 0)
+    .map((item) => ({
+      id: item.encryptId,
+      name: [item.positionName, item.locationName, item.salary].filter(Boolean).join(' · '),
+    }));
+}
+
+/** 拉当前 BOSS 账号的求职期望列表（采集页「推荐页」模式下拉下拉用）。 */
+export async function fetchExpectListApi(session: BossSession): Promise<BossExpectSummary[]> {
+  const url = 'https://www.zhipin.com/wapi/zpgeek/pc/recommend/expect/list.json';
+  const payload = await requestJsonWithStoken(url, session, 'https://www.zhipin.com/web/geek/jobs');
+  assertCode(payload);
+  return parseExpectList(payload);
 }
 
 /** 详情响应只取 JD 正文。 */

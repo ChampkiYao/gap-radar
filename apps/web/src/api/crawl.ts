@@ -9,11 +9,24 @@ import { get, post } from './client';
 export function createCrawlTask(input: {
   keyword: string;
   mode?: CrawlMode;
+  expectId?: string;
+  expectName?: string;
   city: string;
   maxPages: number;
   filters?: CrawlFilters;
 }): Promise<CrawlTask> {
   return post<CrawlTask>('/crawl/tasks', input);
+}
+
+/** BOSS 账号里的一条求职期望（推荐页按它推荐）。 */
+export interface CrawlExpect {
+  id: string;
+  name: string;
+}
+
+/** 当前 BOSS 账号的求职期望列表。 */
+export function fetchCrawlExpects(): Promise<CrawlExpect[]> {
+  return get<CrawlExpect[]>('/crawl/expects');
 }
 
 /** 最近的任务列表。 */

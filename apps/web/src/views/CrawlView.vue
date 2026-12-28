@@ -19,6 +19,7 @@ import {
 import {
   closeCrawlBrowser,
   createCrawlTask,
+  fetchCrawlExpects,
   fetchCrawlLogs,
   fetchCrawlSession,
   fetchCrawlTask,
@@ -31,13 +32,15 @@ import {
   startQrLogin,
   verifyCrawlLogin,
 } from '@/api/crawl';
-import type { QrLoginStatus } from '@/api/crawl';
+import type { CrawlExpect, QrLoginStatus } from '@/api/crawl';
 
 const CITIES = ['深圳', '广州', '上海', '北京', '杭州', '成都', '武汉', '南京', '西安', '苏州'];
 
 const form = reactive({
   /** search=按关键词搜；recommend=抓 BOSS 推荐页（按求职期望推荐，不用关键词）。 */
   mode: 'search' as CrawlMode,
+  /** 推荐模式选的求职期望 encryptExpectId；空 = 默认推荐。 */
+  expectId: '',
   keyword: '前端',
   city: '深圳',
   maxPages: 5,
@@ -54,6 +57,26 @@ const form = reactive({
 const task = ref<CrawlTask | null>(null);
 const logs = ref<CrawlLog[]>([]);
 const starting = ref(false);
+
+/** BOSS 账号里的求职期望列表（推荐模式的下拉）。 */
+const expects = ref<CrawlExpect[]>([]);
+const expectsLoading = ref(false);
+
+async function loadExpects(): Promise<void> {
+  if (expects.value.length > 0 || expectsLoading.value) return;
+  expectsLoading.value = true;
+  try {
+    expects.value = await fetchCrawlExpects();
+  } catch {
+    // 浏览器没起/没登录时拿不到期望列表，不影响用默认推荐
+  } finally {
+    expectsLoading.value = false;
+  }
+}
+
+function onModeChange(): void {
+  if (form.mode === 'recommend') void loadExpects();
+}
 const logBox = ref<HTMLElement | null>(null);
 const activeFilters = ref<string[]>(['filters']);
 
@@ -258,8 +281,11 @@ async function start(): Promise<void> {
 
   starting.value = true;
   try {
+    const expect = expects.value.find((item) => item.id === form.expectId);
     const created = await createCrawlTask({
       mode: form.mode,
+      expectId: form.mode === 'recommend' ? form.expectId : '',
+      expectName: form.mode === 'recommend' ? (expect?.name ?? '') : '',
       keyword: form.mode === 'search' ? form.keyword.trim() : '',
       city: form.city,
       maxPages: form.maxPages,
@@ -489,7 +515,7 @@ function filterSummary(filters: CrawlFilters): string {
 
           <el-form label-width="80px" label-position="left">
             <el-form-item label="采集方式">
-              <el-radio-group v-model="form.mode">
+              <el-radio-group v-model="form.mode" @change="onModeChange">
                 <el-radio-button value="search">关键词搜索</el-radio-button>
                 <el-radio-button value="recommend">推荐页</el-radio-button>
               </el-radio-group>
@@ -497,8 +523,19 @@ function filterSummary(filters: CrawlFilters): string {
             <el-form-item v-if="form.mode === 'search'" label="关键词">
               <el-input v-model="form.keyword" placeholder="例如：前端 / Vue / 数据可视化" />
             </el-form-item>
-            <el-form-item v-else label="推荐">
-              <span class="hint">按你在 BOSS 的求职期望推荐，不需要关键词</span>
+            <el-form-item v-else label="求职期望">
+              <el-select v-model="form.expectId" class="w-full" :loading="expectsLoading" clearable>
+                <el-option label="默认推荐（不限期望）" value="" />
+                <el-option
+                  v-for="item in expects"
+                  :key="item.id"
+                  :label="item.name"
+                  :value="item.id"
+                />
+              </el-select>
+              <span class="hint">
+                选你在 BOSS 里的某条求职期望（如「前端开发工程师 · 深圳」）就是那一页的推荐
+              </span>
             </el-form-item>
             <el-form-item label="城市">
               <el-select v-model="form.city" class="w-full">
@@ -606,7 +643,14 @@ function filterSummary(filters: CrawlFilters): string {
           <template #header>
             <div class="task-head">
               <span>
-                {{ task.mode === 'recommend' ? '推荐页' : task.keyword }} · {{ task.city }} · 最多 {{ task.maxPages }} 页
+                {{
+                  task.mode === 'recommend'
+                    ? task.expectName
+                      ? `推荐页 · ${task.expectName}`
+                      : '推荐页'
+                    : task.keyword
+                }}
+                · {{ task.city }} · 最多 {{ task.maxPages }} 页
               </span>
               <el-tag :type="statusType(task.status)" effect="plain">
                 {{ statusText(task.status) }}

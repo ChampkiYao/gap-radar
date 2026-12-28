@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CrawlBlockedError, parseSearchPayload } from '../src/services/crawl/boss';
+import { parseExpectList } from '../src/services/crawl/api';
 import { createCrawlTask } from '../src/services/crawl/runner';
 
 const SCHEMA = readFileSync(
@@ -74,5 +75,61 @@ describe('采集任务 mode', () => {
     expect(() =>
       createCrawlTask(db, { keyword: '  ', city: '深圳', maxPages: 5, mode: 'search' }),
     ).toThrow('关键词不能为空');
+  });
+
+  it('推荐模式可以指定某条求职期望（那一页的推荐）', () => {
+    const db = new Database(':memory:');
+    db.exec(SCHEMA);
+
+    const task = createCrawlTask(db, {
+      keyword: '',
+      city: '深圳',
+      maxPages: 3,
+      mode: 'recommend',
+      expectId: '1e9307c449ef783a1nF73ti8ElBVwg~~',
+      expectName: '前端开发工程师 · 深圳 · 10-14K',
+    });
+    expect(task.expectId).toBe('1e9307c449ef783a1nF73ti8ElBVwg~~');
+    expect(task.expectName).toBe('前端开发工程师 · 深圳 · 10-14K');
+
+    // 搜索模式忽略 expectId
+    const search = createCrawlTask(db, {
+      keyword: 'Vue',
+      city: '深圳',
+      maxPages: 1,
+      mode: 'search',
+      expectId: 'x',
+      expectName: 'y',
+    });
+    expect(search.expectId).toBe('');
+    expect(search.expectName).toBe('');
+  });
+});
+
+describe('求职期望列表解析', () => {
+  it('把 expectList 转成 id + 展示名', () => {
+    const expects = parseExpectList({
+      code: 0,
+      zpData: {
+        expectList: [
+          {
+            encryptId: 'enc-1',
+            positionName: '前端开发工程师',
+            locationName: '深圳',
+            salary: '10-14K',
+          },
+          { encryptId: '', positionName: '空 id 会被丢掉', locationName: '深圳', salary: '' },
+        ],
+      },
+    });
+
+    expect(expects).toEqual([
+      { id: 'enc-1', name: '前端开发工程师 · 深圳 · 10-14K' },
+    ]);
+  });
+
+  it('结构不对返回空数组', () => {
+    expect(parseExpectList({ code: 0 })).toEqual([]);
+    expect(parseExpectList(null)).toEqual([]);
   });
 });

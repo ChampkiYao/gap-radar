@@ -134,6 +134,9 @@ CREATE TABLE IF NOT EXISTS crawl_tasks (
   keyword     TEXT NOT NULL,
   -- 采集方式：search=关键词搜索，recommend=BOSS 推荐页（按求职期望推荐，不用关键词）
   mode        TEXT NOT NULL DEFAULT 'search',
+  -- 推荐模式可选：按某条求职期望推荐（BOSS 的 encryptExpectId）和它的展示名
+  expect_id   TEXT NOT NULL DEFAULT '',
+  expect_name TEXT NOT NULL DEFAULT '',
   city        TEXT NOT NULL DEFAULT '深圳',
   max_pages   INTEGER NOT NULL DEFAULT 5,
   pages_done  INTEGER NOT NULL DEFAULT 0,

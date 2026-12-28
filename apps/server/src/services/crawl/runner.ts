@@ -31,6 +31,8 @@ interface CrawlTaskRow {
   id: string;
   keyword: string;
   mode: string;
+  expect_id: string;
+  expect_name: string;
   city: string;
   max_pages: number;
   pages_done: number;
@@ -68,6 +70,8 @@ function mapTask(row: CrawlTaskRow): CrawlTask {
     id: row.id,
     keyword: row.keyword,
     mode: row.mode === 'recommend' ? 'recommend' : 'search',
+    expectId: row.expect_id ?? '',
+    expectName: row.expect_name ?? '',
     city: row.city,
     maxPages: row.max_pages,
     pagesDone: row.pages_done,
@@ -114,12 +118,23 @@ function parseFilters(raw: string): CrawlFilters {
 /** 创建任务（不自动开跑，由调用方决定）。 */
 export function createCrawlTask(
   db: Db,
-  input: { keyword: string; city: string; maxPages: number; filters?: CrawlFilters; mode?: CrawlMode },
+  input: {
+    keyword: string;
+    city: string;
+    maxPages: number;
+    filters?: CrawlFilters;
+    mode?: CrawlMode;
+    expectId?: string;
+    expectName?: string;
+  },
 ): CrawlTask {
   const mode: CrawlMode = input.mode === 'recommend' ? 'recommend' : 'search';
   // 推荐页按求职期望推荐，没有关键词；搜索必须有词
   const keyword = mode === 'recommend' ? '' : input.keyword.trim();
   if (mode === 'search' && keyword.length === 0) throw badRequest('关键词不能为空');
+  // 只有推荐模式才用得到期望 id
+  const expectId = mode === 'recommend' ? (input.expectId ?? '').trim() : '';
+  const expectName = mode === 'recommend' ? (input.expectName ?? '').trim().slice(0, 80) : '';
 
   const running = db
     .prepare("select id from crawl_tasks where status = 'running' limit 1")
@@ -133,16 +148,20 @@ export function createCrawlTask(
 
   db.prepare(
     `insert into crawl_tasks (
-       id, keyword, mode, city, max_pages, pages_done, status, fetched, inserted, updated, failed,
-       cursor_json, last_error, filters_json, created_at, updated_at
-     ) values (?, ?, ?, ?, ?, 0, 'idle', 0, 0, 0, 0, '{}', '', ?, ?, ?)`,
-  ).run(id, keyword, mode, input.city, maxPages, JSON.stringify(filters), now, now);
+       id, keyword, mode, expect_id, expect_name, city, max_pages, pages_done, status,
+       fetched, inserted, updated, failed, cursor_json, last_error, filters_json, created_at, updated_at
+     ) values (?, ?, ?, ?, ?, ?, ?, 0, 'idle', 0, 0, 0, 0, '{}', '', ?, ?, ?)`,
+  ).run(id, keyword, mode, expectId, expectName, input.city, maxPages, JSON.stringify(filters), now, now);
 
+  const target =
+    mode === 'recommend'
+      ? `推荐页${expectName ? `（期望：${expectName}）` : '（默认推荐）'}`
+      : `关键词「${keyword}」`;
   addLog(
     db,
     id,
     'info',
-    `任务已创建：${mode === 'recommend' ? '推荐页（按求职期望）' : `关键词「${keyword}」`} / ${input.city} / 最多 ${maxPages} 页 / 条件：${describeFilters(filters)}`,
+    `任务已创建：${target} / ${input.city} / 最多 ${maxPages} 页 / 条件：${describeFilters(filters)}`,
   );
 
   const created = getCrawlTask(db, id);
@@ -305,6 +324,7 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
               city: task.city,
               page: pageNo,
               filters: task.filters,
+              expectId: task.expectId,
             })
           : await fetchSearchPageApi(bossSession, {
               keyword: task.keyword,
