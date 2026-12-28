@@ -2,12 +2,13 @@
  * 采集任务接口封装。
  */
 
-import type { CrawlFilters, CrawlLoginStatus, CrawlLog, CrawlTask } from '@gap/shared';
+import type { CrawlFilters, CrawlLoginStatus, CrawlLog, CrawlMode, CrawlTask } from '@gap/shared';
 import { get, post } from './client';
 
 /** 新建并开始采集。 */
 export function createCrawlTask(input: {
   keyword: string;
+  mode?: CrawlMode;
   city: string;
   maxPages: number;
   filters?: CrawlFilters;

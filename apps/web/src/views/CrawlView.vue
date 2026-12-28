@@ -7,7 +7,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import type { CrawlFilters, CrawlLoginStatus, CrawlLog, CrawlTask } from '@gap/shared';
+import type { CrawlFilters, CrawlLoginStatus, CrawlLog, CrawlMode, CrawlTask } from '@gap/shared';
 import {
   BOSS_DEGREES,
   BOSS_EXPERIENCES,
@@ -36,6 +36,8 @@ import type { QrLoginStatus } from '@/api/crawl';
 const CITIES = ['深圳', '广州', '上海', '北京', '杭州', '成都', '武汉', '南京', '西安', '苏州'];
 
 const form = reactive({
+  /** search=按关键词搜；recommend=抓 BOSS 推荐页（按求职期望推荐，不用关键词）。 */
+  mode: 'search' as CrawlMode,
   keyword: '前端',
   city: '深圳',
   maxPages: 5,
@@ -249,7 +251,7 @@ onUnmounted(() => {
 });
 
 async function start(): Promise<void> {
-  if (form.keyword.trim().length === 0) {
+  if (form.mode === 'search' && form.keyword.trim().length === 0) {
     ElMessage.warning('先填关键词');
     return;
   }
@@ -257,7 +259,8 @@ async function start(): Promise<void> {
   starting.value = true;
   try {
     const created = await createCrawlTask({
-      keyword: form.keyword.trim(),
+      mode: form.mode,
+      keyword: form.mode === 'search' ? form.keyword.trim() : '',
       city: form.city,
       maxPages: form.maxPages,
       filters: form.filters,
@@ -485,8 +488,17 @@ function filterSummary(filters: CrawlFilters): string {
           <template #header>新建采集任务</template>
 
           <el-form label-width="80px" label-position="left">
-            <el-form-item label="关键词">
+            <el-form-item label="采集方式">
+              <el-radio-group v-model="form.mode">
+                <el-radio-button value="search">关键词搜索</el-radio-button>
+                <el-radio-button value="recommend">推荐页</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="form.mode === 'search'" label="关键词">
               <el-input v-model="form.keyword" placeholder="例如：前端 / Vue / 数据可视化" />
+            </el-form-item>
+            <el-form-item v-else label="推荐">
+              <span class="hint">按你在 BOSS 的求职期望推荐，不需要关键词</span>
             </el-form-item>
             <el-form-item label="城市">
               <el-select v-model="form.city" class="w-full">
@@ -594,7 +606,7 @@ function filterSummary(filters: CrawlFilters): string {
           <template #header>
             <div class="task-head">
               <span>
-                {{ task.keyword }} · {{ task.city }} · 最多 {{ task.maxPages }} 页
+                {{ task.mode === 'recommend' ? '推荐页' : task.keyword }} · {{ task.city }} · 最多 {{ task.maxPages }} 页
               </span>
               <el-tag :type="statusType(task.status)" effect="plain">
                 {{ statusText(task.status) }}

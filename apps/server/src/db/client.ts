@@ -18,7 +18,7 @@ import { env } from '../env';
 export type Db = Database.Database;
 
 /** 当前 schema 版本；每次改 schema.sql 都要 +1 并补迁移分支。 */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -83,6 +83,8 @@ function migrate(db: Db): void {
   ensureColumn(db, 'crawl_tasks', 'current_total', 'INTEGER NOT NULL DEFAULT 0');
   // 抓取条数里「新增」之外的「已存在、仅更新」数量
   ensureColumn(db, 'crawl_tasks', 'updated', 'INTEGER NOT NULL DEFAULT 0');
+  // 采集方式：search=关键词搜索，recommend=BOSS 推荐页
+  ensureColumn(db, 'crawl_tasks', 'mode', "TEXT NOT NULL DEFAULT 'search'");
   // 投递分层：侦察 / 试水 / 正式
   ensureColumn(db, 'applications', 'tier', "TEXT NOT NULL DEFAULT 'formal'");
   // 内推记录
@@ -142,6 +144,7 @@ function ensureCrawlStatusConstraint(db: Db): void {
       CREATE TABLE crawl_tasks_new (
         id          TEXT PRIMARY KEY,
         keyword     TEXT NOT NULL,
+        mode        TEXT NOT NULL DEFAULT 'search',
         city        TEXT NOT NULL DEFAULT '深圳',
         max_pages   INTEGER NOT NULL DEFAULT 5,
         pages_done  INTEGER NOT NULL DEFAULT 0,
@@ -158,9 +161,9 @@ function ensureCrawlStatusConstraint(db: Db): void {
         updated_at  TEXT NOT NULL
       );
       INSERT INTO crawl_tasks_new
-        (id, keyword, city, max_pages, pages_done, status, fetched, inserted, updated, failed, cursor_json, last_error, filters_json, created_at, updated_at)
+        (id, keyword, mode, city, max_pages, pages_done, status, fetched, inserted, updated, failed, cursor_json, last_error, filters_json, created_at, updated_at)
       SELECT
-        id, keyword, city, max_pages, pages_done, status, fetched, inserted, updated, failed, cursor_json, last_error, filters_json, created_at, updated_at
+        id, keyword, mode, city, max_pages, pages_done, status, fetched, inserted, updated, failed, cursor_json, last_error, filters_json, created_at, updated_at
       FROM crawl_tasks;
       DROP TABLE crawl_tasks;
       ALTER TABLE crawl_tasks_new RENAME TO crawl_tasks;

@@ -262,6 +262,9 @@ export type CrawlStatus =
   | 'failed'
   | 'blocked';
 
+/** 采集方式：按关键词搜索，或 BOSS 推荐页（按你的求职期望推荐，不需要关键词）。 */
+export type CrawlMode = 'search' | 'recommend';
+
 /** 采集条件（值都是 BOSS 的编码，见 boss-filters.ts）。 */
 export interface CrawlFilters {
   jobType?: string;
@@ -276,6 +279,8 @@ export interface CrawlFilters {
 export interface CrawlTask {
   id: string;
   keyword: string;
+  /** 推荐模式下没有关键词（为空字符串）。 */
+  mode: CrawlMode;
   city: string;
   maxPages: number;
   pagesDone: number;

@@ -132,6 +132,8 @@ CREATE TABLE IF NOT EXISTS llm_cache (
 CREATE TABLE IF NOT EXISTS crawl_tasks (
   id          TEXT PRIMARY KEY,
   keyword     TEXT NOT NULL,
+  -- 采集方式：search=关键词搜索，recommend=BOSS 推荐页（按求职期望推荐，不用关键词）
+  mode        TEXT NOT NULL DEFAULT 'search',
   city        TEXT NOT NULL DEFAULT '深圳',
   max_pages   INTEGER NOT NULL DEFAULT 5,
   pages_done  INTEGER NOT NULL DEFAULT 0,

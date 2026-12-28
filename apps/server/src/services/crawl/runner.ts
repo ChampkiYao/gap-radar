@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { CrawlFilters, CrawlLog, CrawlStatus, CrawlTask } from '@gap/shared';
+import type { CrawlFilters, CrawlLog, CrawlMode, CrawlStatus, CrawlTask } from '@gap/shared';
 import {
   BOSS_DEGREES,
   BOSS_EXPERIENCES,
@@ -23,13 +23,14 @@ import { env } from '../../env';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { getBrowserClient } from './cdp-client';
 import { CrawlBlockedError } from './boss';
-import { fetchJobDetailApi, fetchSearchPageApi, loadBossSession } from './api';
+import { fetchJobDetailApi, fetchRecommendPageApi, fetchSearchPageApi, loadBossSession } from './api';
 import { getLoginStatus } from './session';
 import { saveBossJob } from './saver';
 
 interface CrawlTaskRow {
   id: string;
   keyword: string;
+  mode: string;
   city: string;
   max_pages: number;
   pages_done: number;
@@ -66,6 +67,7 @@ function mapTask(row: CrawlTaskRow): CrawlTask {
   return {
     id: row.id,
     keyword: row.keyword,
+    mode: row.mode === 'recommend' ? 'recommend' : 'search',
     city: row.city,
     maxPages: row.max_pages,
     pagesDone: row.pages_done,
@@ -112,10 +114,12 @@ function parseFilters(raw: string): CrawlFilters {
 /** 创建任务（不自动开跑，由调用方决定）。 */
 export function createCrawlTask(
   db: Db,
-  input: { keyword: string; city: string; maxPages: number; filters?: CrawlFilters },
+  input: { keyword: string; city: string; maxPages: number; filters?: CrawlFilters; mode?: CrawlMode },
 ): CrawlTask {
-  const keyword = input.keyword.trim();
-  if (keyword.length === 0) throw badRequest('关键词不能为空');
+  const mode: CrawlMode = input.mode === 'recommend' ? 'recommend' : 'search';
+  // 推荐页按求职期望推荐，没有关键词；搜索必须有词
+  const keyword = mode === 'recommend' ? '' : input.keyword.trim();
+  if (mode === 'search' && keyword.length === 0) throw badRequest('关键词不能为空');
 
   const running = db
     .prepare("select id from crawl_tasks where status = 'running' limit 1")
@@ -129,16 +133,16 @@ export function createCrawlTask(
 
   db.prepare(
     `insert into crawl_tasks (
-       id, keyword, city, max_pages, pages_done, status, fetched, inserted, failed,
+       id, keyword, mode, city, max_pages, pages_done, status, fetched, inserted, updated, failed,
        cursor_json, last_error, filters_json, created_at, updated_at
-     ) values (?, ?, ?, ?, 0, 'idle', 0, 0, 0, '{}', '', ?, ?, ?)`,
-  ).run(id, keyword, input.city, maxPages, JSON.stringify(filters), now, now);
+     ) values (?, ?, ?, ?, ?, 0, 'idle', 0, 0, 0, 0, '{}', '', ?, ?, ?)`,
+  ).run(id, keyword, mode, input.city, maxPages, JSON.stringify(filters), now, now);
 
   addLog(
     db,
     id,
     'info',
-    `任务已创建：关键词「${keyword}」/ ${input.city} / 最多 ${maxPages} 页 / 条件：${describeFilters(filters)}`,
+    `任务已创建：${mode === 'recommend' ? '推荐页（按求职期望）' : `关键词「${keyword}」`} / ${input.city} / 最多 ${maxPages} 页 / 条件：${describeFilters(filters)}`,
   );
 
   const created = getCrawlTask(db, id);
@@ -294,13 +298,20 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
         return;
       }
 
-      addLog(db, taskId, 'info', `第 ${pageNo} 页：调接口拿职位列表…`);
-      const jobs = await fetchSearchPageApi(bossSession, {
-        keyword: task.keyword,
-        city: task.city,
-        page: pageNo,
-        filters: task.filters,
-      });
+      addLog(db, taskId, 'info', `第 ${pageNo} 页：调${task.mode === 'recommend' ? '推荐' : '搜索'}接口拿职位列表…`);
+      const jobs =
+        task.mode === 'recommend'
+          ? await fetchRecommendPageApi(bossSession, {
+              city: task.city,
+              page: pageNo,
+              filters: task.filters,
+            })
+          : await fetchSearchPageApi(bossSession, {
+              keyword: task.keyword,
+              city: task.city,
+              page: pageNo,
+              filters: task.filters,
+            });
 
       saveProgress(pageNo, 0, jobs.length);
 

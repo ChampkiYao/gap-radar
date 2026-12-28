@@ -34,7 +34,9 @@ const filtersSchema = z.object({
 });
 
 const createSchema = z.object({
-  keyword: z.string().trim().min(1).max(50),
+  // 推荐模式不需要关键词，所以这里放宽为可空，由 createCrawlTask 按 mode 校验
+  keyword: z.string().trim().max(50).default(''),
+  mode: z.enum(['search', 'recommend']).default('search'),
   city: z.string().trim().min(1).max(20).default('深圳'),
   maxPages: z.coerce.number().int().min(1).max(10).default(5),
   filters: filtersSchema.default({}),

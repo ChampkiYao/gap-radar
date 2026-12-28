@@ -208,6 +208,30 @@ export async function fetchSearchPageApi(
   return parseSearchPayload(payload);
 }
 
+/** 推荐页接口：BOSS 的「推荐」列表（/web/geek/jobs），按求职期望推荐、不需要关键词。 */
+export async function fetchRecommendPageApi(
+  session: BossSession,
+  input: { city: string; page: number; filters: CrawlFilters },
+): Promise<BossJobSummary[]> {
+  const params = new URLSearchParams({
+    page: String(input.page),
+    pageSize: '15',
+    city: CITY_CODES[input.city] ?? '101280600',
+    encryptExpectId: '',
+    mixExpectType: '',
+    expectInfo: '',
+  });
+  applyFilters(params, input.filters);
+
+  const url = `https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json?${params.toString()}`;
+  const referer = 'https://www.zhipin.com/web/geek/jobs';
+
+  const payload = await requestJsonWithStoken(url, session, referer);
+  assertCode(payload);
+
+  return parseSearchPayload(payload);
+}
+
 /** 详情响应只取 JD 正文。 */
 const detailSchema = z.object({
   code: z.number().optional(),
