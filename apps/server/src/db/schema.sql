@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS crawl_tasks (
                 ('idle','waiting_login','running','paused','done','failed','blocked')),
   fetched     INTEGER NOT NULL DEFAULT 0,
   inserted    INTEGER NOT NULL DEFAULT 0,
+  -- 抓到但库里已存在、只覆盖更新的条数（和 inserted 一起解释「抓取 X 新增 0」）
+  updated     INTEGER NOT NULL DEFAULT 0,
   failed      INTEGER NOT NULL DEFAULT 0,
   cursor_json TEXT NOT NULL DEFAULT '{}',
   last_error  TEXT NOT NULL DEFAULT '',

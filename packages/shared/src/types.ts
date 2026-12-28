@@ -286,6 +286,8 @@ export interface CrawlTask {
   status: CrawlStatus;
   fetched: number;
   inserted: number;
+  /** 抓到了但库里已存在、只做了覆盖更新的条数（去重后「新增 0」经常是它）。 */
+  updated: number;
   failed: number;
   lastError: string;
   createdAt: string;

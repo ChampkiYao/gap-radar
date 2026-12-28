@@ -100,8 +100,9 @@ const history = ref<Awaited<ReturnType<typeof fetchCrawlTasks>>>([]);
 const summary = computed(() => {
   const fetched = history.value.reduce((sum, item) => sum + item.fetched, 0);
   const inserted = history.value.reduce((sum, item) => sum + item.inserted, 0);
+  const updated = history.value.reduce((sum, item) => sum + item.updated, 0);
   const running = history.value.filter((item) => item.status === 'running').length;
-  return { count: history.value.length, fetched, inserted, running };
+  return { count: history.value.length, fetched, inserted, updated, running };
 });
 
 onMounted(async () => {
@@ -572,6 +573,7 @@ function filterSummary(filters: CrawlFilters): string {
         <span>累计任务 <b class="mono-num">{{ summary.count }}</b></span>
         <span>累计抓取 <b class="mono-num">{{ summary.fetched }}</b></span>
         <span>累计新增 <b class="mono-num">{{ summary.inserted }}</b></span>
+        <span>累计更新 <b class="mono-num">{{ summary.updated }}</b></span>
         <span>正在跑 <b class="mono-num">{{ summary.running }}</b></span>
         <span class="muted small">这是所有任务的合计，不按批次</span>
       </div>
@@ -614,6 +616,7 @@ function filterSummary(filters: CrawlFilters): string {
             </span>
             <span>抓取 <b class="mono-num">{{ task.fetched }}</b></span>
             <span>新增 <b class="mono-num">{{ task.inserted }}</b></span>
+            <span>更新 <b class="mono-num">{{ task.updated }}</b></span>
             <span>失败 <b class="mono-num">{{ task.failed }}</b></span>
             <span class="muted small">{{ task.id }}</span>
           </div>

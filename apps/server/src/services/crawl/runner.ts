@@ -39,6 +39,7 @@ interface CrawlTaskRow {
   status: string;
   fetched: number;
   inserted: number;
+  updated: number;
   failed: number;
   cursor_json: string;
   last_error: string;
@@ -74,6 +75,7 @@ function mapTask(row: CrawlTaskRow): CrawlTask {
     status: toStatus(row.status),
     fetched: row.fetched,
     inserted: row.inserted,
+    updated: row.updated,
     failed: row.failed,
     lastError: row.last_error,
     createdAt: row.created_at,
@@ -249,11 +251,12 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
 
   let fetched = task.fetched;
   let inserted = task.inserted;
+  let updated = task.updated;
   let failed = task.failed;
   let pagesDone = task.pagesDone;
   const progress = db.prepare(
     `update crawl_tasks set
-       fetched = ?, inserted = ?, failed = ?, pages_done = ?,
+       fetched = ?, inserted = ?, updated = ?, failed = ?, pages_done = ?,
        current_page = ?, current_index = ?, current_total = ?,
        cursor_json = ?, updated_at = ?
      where id = ?`,
@@ -264,6 +267,7 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
     progress.run(
       fetched,
       inserted,
+      updated,
       failed,
       pagesDone,
       page,
@@ -344,6 +348,7 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
           const result = saveBossJob(db, job, jd);
           fetched += 1;
           if (result === 'inserted') inserted += 1;
+          else updated += 1;
         } catch (error) {
           failed += 1;
           const message = error instanceof Error ? error.message : String(error);
@@ -360,7 +365,7 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
 
       pagesDone = pageNo;
       saveProgress(pageNo, jobs.length, jobs.length);
-      addLog(db, taskId, 'info', `第 ${pageNo} 页完成（累计 ${inserted} 新增 / ${fetched} 抓取）`);
+      addLog(db, taskId, 'info', `第 ${pageNo} 页完成（累计 ${inserted} 新增 / ${updated} 更新 / ${fetched} 抓取）`);
 
       if (pageNo < task.maxPages) {
         await sleep(randomBetween(env.CRAWL_PAGE_DELAY_MIN_MS, env.CRAWL_PAGE_DELAY_MAX_MS));
@@ -379,7 +384,20 @@ export async function runCrawlTask(db: Db, taskId: string): Promise<void> {
     }
 
     setStatus(db, taskId, 'done');
-    addLog(db, taskId, 'info', `任务完成：${fetched} 条抓取，${inserted} 条新增，${failed} 条失败`);
+    addLog(
+      db,
+      taskId,
+      'info',
+      `任务完成：${fetched} 条抓取，${inserted} 条新增，${updated} 条已存在（更新），${failed} 条失败`,
+    );
+    if (inserted === 0 && updated > 0) {
+      addLog(
+        db,
+        taskId,
+        'info',
+        '没有新岗位：抓到的都已在库里（同一关键词/城市反复采到同一批）。可以换关键词、放宽页数或换城市再试',
+      );
+    }
   } catch (error) {
     if (error instanceof CrawlBlockedError) {
       setStatus(db, taskId, 'blocked', error.message);
