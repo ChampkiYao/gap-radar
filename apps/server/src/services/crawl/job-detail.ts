@@ -23,6 +23,8 @@ export interface BossPageText {
   salary: string;
   /** 城市/经验/学历那一行，如「深圳 · 南山区 3-5年 本科」。 */
   meta: string;
+  /** 工作地址，如「深圳宝安区云海大厦-5栋1」；新模板的区域只在这里出现。 */
+  address?: string;
   jd: string;
   skills: string[];
 }
@@ -54,9 +56,16 @@ const EXTRACT_SCRIPT = `(() => {
   };
 
   const title = first(['.job-banner .name h1', '.job-banner h1', '.job-title', 'h1'], true);
+  // 公司名只认侧栏公司卡 / 公司信息区：页面下方「看了又看」的相似职位卡片里也有
+  // .company-name，全局选择会把别的公司抓过来（实测把微创软件抓成了万宝盛华）。
   const company = first(
-    ['.company-info .company-name', '.sider-company .company-name', '.job-company',
-     '.company-name', 'a[href*="/gongsi/"]'],
+    ['.sider-company .company-info', '.company-info .company-name', '.sider-company .company-name',
+     '.job-company', '.job-detail-company .company-name'],
+    true,
+  );
+  const address = first(
+    ['.location-address', '.job-banner .job-address', '.company-address .location-address',
+     '.company-address'],
     true,
   );
   const salary = first(
@@ -79,7 +88,7 @@ const EXTRACT_SCRIPT = `(() => {
     .map(clean)
     .filter(Boolean);
 
-  return JSON.stringify({ url: location.href, title, company, salary, meta, jd, skills });
+  return JSON.stringify({ url: location.href, title, company, salary, meta, address, jd, skills });
 })()`;
 
 /** 文档标题里常带「-BOSS直聘」后缀，抽标题时顺手去掉。 */
@@ -91,16 +100,55 @@ function cleanTitle(title: string): string {
     .slice(0, 120);
 }
 
+/** 公司名清理：去掉「公司名称」这类标签和多余空白。 */
+export function cleanCompanyName(raw: string): string {
+  return raw
+    .replace(/\s+/g, ' ')
+    .replace(/^(公司名称|公司全称|企业名称|公司)\s*[:：]?\s*/, '')
+    .trim()
+    .slice(0, 80);
+}
+
+/**
+ * 从工作地址里取区县。
+ *
+ * BOSS 新模板的城市行只有「深圳」，区域只出现在「工作地址 深圳宝安区云海大厦-5栋1」
+ * 里且没有分隔符；也有「深圳 · 南山区」这种旧写法。两种都要能认。
+ */
+export function parseAreaFromAddress(address: string, city: string): string {
+  const text = address.replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+
+  if (city) {
+    const separated = new RegExp(`${city}\\s*[·・]\\s*([^\\s·・|]{1,15})`).exec(text);
+    if (separated?.[1]) return separated[1];
+  }
+
+  let rest = text;
+  const index = city ? text.indexOf(city) : -1;
+  if (index >= 0) rest = text.slice(index + city.length);
+  // 「深圳市宝安区」多一个「市」
+  rest = rest.replace(/^市\s*/, '');
+
+  // 「深圳宝安区云海大厦」→ 宝安区；「上海浦东新区…」→ 浦东新区
+  const match = /^([^\s区县市旗]{1,6}?(?:区|县|市|旗))/.exec(rest);
+  return match?.[1] ?? '';
+}
+
 /** 纯函数：把页面原始文本整理成草稿（可单测）。 */
 export function parseBossJobText(raw: BossPageText): BossJobDraft {
   const meta = raw.meta.replace(/\s+/g, ' ').trim();
+  const address = (raw.address ?? '').replace(/\s+/g, ' ').trim();
 
   // 选择器抓不到的字段，用现有规则解析兜底
   const fallback = parseManualJd(
     [raw.title, raw.company, raw.salary, meta, raw.jd].filter((part) => part.length > 0).join('\n'),
   );
 
-  const city = CITIES.find((item) => meta.includes(item)) ?? fallback.city;
+  const city =
+    CITIES.find((item) => meta.includes(item)) ??
+    CITIES.find((item) => address.includes(item)) ??
+    fallback.city;
 
   const areaMatch = city
     ? new RegExp(`${city}\\s*[·・]\\s*([^\\s·・|]{1,15})`).exec(meta)
@@ -115,9 +163,9 @@ export function parseBossJobText(raw: BossPageText): BossJobDraft {
 
   return {
     title: cleanTitle(raw.title || fallback.title),
-    company: raw.company || fallback.company,
+    company: cleanCompanyName(raw.company) || fallback.company,
     city,
-    area: areaMatch?.[1] ?? '',
+    area: areaMatch?.[1] ?? parseAreaFromAddress(address, city),
     salaryText: raw.salary || fallback.salaryText,
     experience,
     degree,

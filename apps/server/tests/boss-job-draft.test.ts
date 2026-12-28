@@ -6,7 +6,11 @@
 
 import { describe, expect, it } from 'vitest';
 import type { BossPageText } from '../src/services/crawl/job-detail';
-import { parseBossJobText } from '../src/services/crawl/job-detail';
+import {
+  cleanCompanyName,
+  parseAreaFromAddress,
+  parseBossJobText,
+} from '../src/services/crawl/job-detail';
 
 /** 模拟页面选择器抓到的原始文本。 */
 const page: BossPageText = {
@@ -60,5 +64,40 @@ describe('parseBossJobText', () => {
     expect(draft.degree).toBe('本科');
     expect(draft.skills).toContain('Vue');
     expect(draft.area).toBe('');
+  });
+
+  it('BOSS 新模板：区域从工作地址取，公司名不再串到「相似职位」卡片', () => {
+    const draft = parseBossJobText({
+      url: 'https://www.zhipin.com/job_detail/d54ffea14733f0d80n193Ni9FlZR.html',
+      title: '全栈开发工程师',
+      company: '微创软件',
+      salary: '7-10K',
+      meta: '最新 全栈开发工程师 7-10K 深圳 3-5年 本科',
+      address: '深圳宝安区云海大厦-5栋1',
+      jd: '岗位职责：\n负责IEGG团队发行相关系统和平台开发',
+      skills: ['Golang', 'Java'],
+    });
+
+    expect(draft.title).toBe('全栈开发工程师');
+    expect(draft.company).toBe('微创软件');
+    expect(draft.city).toBe('深圳');
+    expect(draft.area).toBe('宝安区');
+    expect(draft.experience).toBe('3-5年');
+    expect(draft.degree).toBe('本科');
+  });
+
+  it('公司名带「公司名称」标签时清理掉', () => {
+    expect(cleanCompanyName('公司名称 上海微创软件股份有限公司')).toBe('上海微创软件股份有限公司');
+    expect(cleanCompanyName(' 微创软件 ')).toBe('微创软件');
+  });
+
+  it('parseAreaFromAddress：兼容带/不带分隔符、带市字、直辖市新区', () => {
+    expect(parseAreaFromAddress('深圳宝安区云海大厦-5栋1', '深圳')).toBe('宝安区');
+    expect(parseAreaFromAddress('深圳市南山区科技园', '深圳')).toBe('南山区');
+    expect(parseAreaFromAddress('深圳 · 南山区 3-5年', '深圳')).toBe('南山区');
+    expect(parseAreaFromAddress('上海浦东新区张江路', '上海')).toBe('浦东新区');
+    expect(parseAreaFromAddress('广东省深圳市福田区深南大道', '深圳')).toBe('福田区');
+    expect(parseAreaFromAddress('云海大厦-5栋1', '深圳')).toBe('');
+    expect(parseAreaFromAddress('', '深圳')).toBe('');
   });
 });
